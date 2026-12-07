@@ -1145,14 +1145,15 @@ class Tischlein:
         """What the next handover changes and the state after it: ({neu, menge, weg}, {name: amount})."""
         sent: dict[str, tuple[str, str]] = {}
         # two names for one item_key (e.g. "Zwiebel" and "Zwiebeln" from before 0009): keep the first,
-        # the others leave Bring so none stays open there untracked
+        # the others leave Bring so none stays open there untracked. A double that differs only in case
+        # or spaces ("milch") is the same item in Bring: removing it would remove the kept one, so forget it.
         doubles: list[str] = []
         for n, m in self.store.bring_sent(week_start).items():
             key = shopping.item_key(n)
-            if key in sent:
-                doubles.append(n)
-            else:
+            if key not in sent:
                 sent[key] = (n, m)
+            elif n.strip().casefold() != sent[key][0].strip().casefold():
+                doubles.append(n)
         wanted = self._bring_wanted(week_start)
         changes = {
             "neu": [wanted[k] for k in wanted if k not in sent],
@@ -1291,13 +1292,13 @@ class Tischlein:
         threading.Thread(target=run, name="ha-webhook", daemon=True).start()
 
     def _post_webhook(self, payload: dict) -> bool:
-        req = urllib.request.Request(
-            self.webhook_url, json.dumps(payload).encode(), {"Content-Type": "application/json"}
-        )
         try:
+            req = urllib.request.Request(
+                self.webhook_url, json.dumps(payload).encode(), {"Content-Type": "application/json"}
+            )
             urllib.request.urlopen(req, timeout=5).close()
             return True
-        except OSError:
+        except OSError, ValueError:  # ValueError: HA_WEBHOOK_URL without http(s)://
             return False  # best effort; callers that must know check the result
 
     # Automatic sync -----------------------------------------------------------

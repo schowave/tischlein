@@ -328,6 +328,22 @@ def test_bring_removes_a_second_spelling_handed_over_before_the_upgrade(svc, mon
     assert svc.store.bring_sent(MONDAY) == {"Zwiebel": "3"}
 
 
+def test_bring_forgets_a_double_that_differs_only_in_case(svc, monkeypatch):
+    sent = _bring(svc, monkeypatch)
+    svc.add_shopping_item(MONDAY, "Milch", "1 l")
+    svc.store.set_bring_sent(MONDAY, {"Milch": "1 l", "milch": "1 l"})  # one item in Bring
+    assert svc.send_to_bring(MONDAY) == {"neu": 0, "menge": 0, "weg": 0} and sent == []
+    assert svc.store.bring_sent(MONDAY) == {"Milch": "1 l"}
+
+
+def test_webhook_url_without_scheme_counts_as_not_reachable(svc):
+    svc.webhook_url = "homeassistant.local/api/webhook/x"
+    assert svc._post_webhook({"art": "test"}) is False
+    svc.add_shopping_item(MONDAY, "Milch", "")
+    with pytest.raises(LookupError):
+        svc.send_to_bring(MONDAY)
+
+
 def test_day_info_and_reminder(svc, monkeypatch):
     plan = svc.generate(MONDAY)
     changed = svc.fake.recipes[plan.meals[0].recipe_uid]

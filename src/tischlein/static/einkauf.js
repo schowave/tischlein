@@ -30,7 +30,7 @@ document.addEventListener("alpine:init", () => {
     items: Object.fromEntries(Object.entries(state).map(([id, s]) => [id, { ...s, gone: false }])),
     cartOpen: false, name: "", amount: "", error: "", busy: false,
     toast: { text: "", undo: null }, toastTimer: null,
-    offline: !navigator.onLine, pending: readQueue().length, timer: null, changedAt: 0, bringSeq: 0,
+    offline: !navigator.onLine, pending: readQueue().length, timer: null, changedAt: 0, bringSeq: 0, bringDirty: false,
     // {an, uebergeben, stand, neu, menge, weg}: handed over to Bring yet, and what changed since
     bring, bringBusy: false,
 
@@ -212,7 +212,11 @@ document.addEventListener("alpine:init", () => {
       return `Seit der Übergabe an Bring:\n${parts.join("\n")}`;
     },
     async refreshBring() {
-      if (!this.bring.an || this.bringBusy) return;  // toBring's answer is the newer state
+      if (!this.bring.an) return;
+      if (this.bringBusy) {  // handing over: ask again once that is done, the list may change meanwhile
+        this.bringDirty = true;
+        return;
+      }
       const seq = ++this.bringSeq;  // an older answer must not overwrite a newer one (e.g. toBring's)
       const res = await fetch(`/api/einkauf/${which}/bring`, { cache: "no-store", redirect: "error" }).catch(() => null);
       if (!res || !res.ok) return;
@@ -223,15 +227,20 @@ document.addEventListener("alpine:init", () => {
     async toBring() {
       this.bringBusy = true;
       this.error = "";
-      const seq = ++this.bringSeq;
+      this.bringDirty = false;
       const res = await fetch(`/api/einkauf/${which}/bring`, { method: "POST" }).catch(() => null);
+      const status = res && res.ok ? await res.json().catch(() => null) : null;
       this.bringBusy = false;
       if (!res) this.error = OFFLINE;
       else if (!res.ok) this.error = (await res.json().catch(() => ({}))).detail || "Konnte nicht senden.";
-      else {
-        const status = await res.json();
-        if (seq === this.bringSeq) this.bring = status;
+      else if (status) {
+        this.bringSeq++;  // only a handover that went through outdates a refresh still on its way
+        this.bring = status;
         this.say("Bring ist auf dem Stand der Liste.");
+      }
+      if (this.bringDirty) {
+        this.bringDirty = false;
+        this.refreshBring();
       }
     },
 
