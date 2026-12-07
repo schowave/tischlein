@@ -310,6 +310,24 @@ def test_bring_keeps_the_name_it_got_when_only_the_spelling_changes(svc, monkeyp
     assert sent[-1]["offen"] == [{"name": "Zwiebel", "menge": "3"}]  # Bring finds its item by the name it has
 
 
+def test_bring_adds_an_amount_that_only_looks_like_part_of_another(svc, monkeypatch):
+    sent = _bring(svc, monkeypatch)
+    svc.add_shopping_item(MONDAY, "Milch", "100 ml")
+    svc.add_shopping_item(MONDAY, "Milch", "1")  # "1" is in "100 ml", but is its own amount
+    svc.add_shopping_item(MONDAY, "Milch", "1")  # the same amount again stays once
+    svc.send_to_bring(MONDAY)
+    assert sent[-1]["offen"] == [{"name": "Milch", "menge": "100 ml + 1"}]
+
+
+def test_bring_removes_a_second_spelling_handed_over_before_the_upgrade(svc, monkeypatch):
+    sent = _bring(svc, monkeypatch)
+    svc.add_shopping_item(MONDAY, "Zwiebeln", "3")
+    svc.store.set_bring_sent(MONDAY, {"Zwiebel": "1", "Zwiebeln": "3"})  # as migration 0009 may leave it
+    assert svc.send_to_bring(MONDAY) == {"neu": 0, "menge": 1, "weg": 1}
+    assert sent[-1]["offen"] == [{"name": "Zwiebel", "menge": "3"}] and sent[-1]["weg"] == ["Zwiebeln"]
+    assert svc.store.bring_sent(MONDAY) == {"Zwiebel": "3"}
+
+
 def test_day_info_and_reminder(svc, monkeypatch):
     plan = svc.generate(MONDAY)
     changed = svc.fake.recipes[plan.meals[0].recipe_uid]

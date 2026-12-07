@@ -408,7 +408,10 @@ class Tischlein:
         cache = {uid: CachedRecipe(h, data) for uid, (h, data) in self.store.paprika_cache().items()}
         result = self.paprika.sync(cache, progress=progress)
         self.store.replace_paprika_cache({uid: (c.hash, c.data) for uid, c in result.cache.items()})
+        before = {r.uid for r in self.store.recipes()}
         count = self.store.replace_recipes(result.recipes)
+        if before:  # the very first sync brings everything: that backlog is for "Vorschläge holen"
+            self._remember_new_recipes({r.uid for r in result.recipes} - before)
         if result.categories:
             self.store.set_meta("paprika_categories", json.dumps(result.categories, ensure_ascii=False))
         summary = f"{count} Rezepte, {result.fetched} geladen, {result.removed} entfernt"
@@ -460,6 +463,8 @@ class Tischlein:
             self._counters_after_sync = None
             with self._state_lock:
                 self._sync_state.update(laeuft=False, phase="fertig", **result)
+        if "ergebnis" in result:
+            self._propose_after_sync()  # new recipes: theme and time to check
 
     # LLM -----------------------------------------------------------------------
 
@@ -1131,20 +1136,29 @@ class Tischlein:
             key = shopping.item_key(i["name"])
             if key not in wanted:
                 wanted[key] = (i["name"], i["amount"])
-            elif i["amount"] and i["amount"] not in wanted[key][1]:
+            elif i["amount"] and i["amount"] not in wanted[key][1].split(" + "):
                 name, amount = wanted[key]
                 wanted[key] = (name, f"{amount} + {i['amount']}" if amount else i["amount"])
         return wanted
 
     def _bring_plan(self, week_start: date) -> tuple[dict, dict[str, str]]:
         """What the next handover changes and the state after it: ({neu, menge, weg}, {name: amount})."""
-        sent = {shopping.item_key(n): (n, m) for n, m in self.store.bring_sent(week_start).items()}
+        sent: dict[str, tuple[str, str]] = {}
+        # two names for one item_key (e.g. "Zwiebel" and "Zwiebeln" from before 0009): keep the first,
+        # the others leave Bring so none stays open there untracked
+        doubles: list[str] = []
+        for n, m in self.store.bring_sent(week_start).items():
+            key = shopping.item_key(n)
+            if key in sent:
+                doubles.append(n)
+            else:
+                sent[key] = (n, m)
         wanted = self._bring_wanted(week_start)
         changes = {
             "neu": [wanted[k] for k in wanted if k not in sent],
             # Bring finds its item by name: an other amount goes under the name it got
             "menge": [(sent[k][0], wanted[k][1]) for k in wanted if k in sent and sent[k][1] != wanted[k][1]],
-            "weg": [sent[k][0] for k in sent if k not in wanted],
+            "weg": [sent[k][0] for k in sent if k not in wanted] + doubles,
         }
         after = {(sent[k][0] if k in sent else n): m for k, (n, m) in wanted.items()}
         return changes, after
@@ -1705,6 +1719,10 @@ class Tischlein:
     def _proposal_candidates(self) -> list[tuple[Recipe, bool, bool]]:
         """Lunch dishes that lack a theme or a cooking time and were not asked about yet:
         (recipe, needs theme, needs time)."""
+        themes = json.dumps(sorted(self.config.themes), ensure_ascii=False)
+        if self.store.meta("vorschlaege_themen") != themes:
+            self.store.remove_proposals("thema", "")  # nothing fitted then; a new theme may fit now
+            self.store.set_meta("vorschlaege_themen", themes)
         asked = {(p["uid"], p["kind"]) for p in self.store.proposals(None)}
         times = self.store.cooktimes()
         feedback = self.store.feedback()
@@ -1722,12 +1740,13 @@ class Tischlein:
     def proposal_backlog(self) -> int:
         return len(self._proposal_candidates())
 
-    def generate_proposals(self, progress=None) -> int:
-        """Ask the LLM, a dozen recipes per request, and keep its proposals for the family to confirm."""
+    def generate_proposals(self, progress=None, only: set[str] | None = None) -> int:
+        """Ask the LLM, a dozen recipes per request, and keep its proposals for the family to confirm.
+        `only`: just these recipes (the new ones of a sync)."""
         client = self.llm()
         if client is None:
             raise LLMError("Kein LLM eingerichtet. In den Einstellungen Basis-URL, Schlüssel und Modell eintragen.")
-        todo = self._proposal_candidates()
+        todo = [c for c in self._proposal_candidates() if only is None or c[0].uid in only]
         themes = list(self.config.themes)
         index = self.ingredient_index()
         batches = [todo[i : i + proposals.BATCH] for i in range(0, len(todo), proposals.BATCH)]
@@ -1800,6 +1819,47 @@ class Tischlein:
             raise LLMError("Kein LLM eingerichtet. In den Einstellungen Basis-URL, Schlüssel und Modell eintragen.")
         total = -(-len(self._proposal_candidates()) // proposals.BATCH)
         return self._start_proposal_job(self.generate_proposals, total)
+
+    def _remember_new_recipes(self, uids: set[str]) -> None:
+        """Recipes a sync brought: the next propose_new asks the LLM about them (and only them)."""
+        known = set(json.loads(self.store.meta("vorschlaege_neu") or "[]"))
+        self.store.set_meta("vorschlaege_neu", json.dumps(sorted(known | uids)))
+
+    def propose_new(self) -> int:
+        """After a sync: proposals for the recipes it brought, each asked once (the backlog stays with
+        "Vorschläge holen"), and a message to the family when new ones wait (Home Assistant)."""
+        uids = set(json.loads(self.store.meta("vorschlaege_neu") or "[]"))
+        if not uids:
+            return 0
+        self.store.set_meta("vorschlaege_neu", "[]")  # asked once, whatever the answer: no asking at every sync
+        if self.llm() is None:
+            return 0
+        found = self.generate_proposals(only=uids)
+        if found and self.webhook_url:
+            n = self.proposal_count()
+            what = "1 Vorschlag" if n == 1 else f"{n} Vorschläge"
+            self._post_webhook(  # the sync thread: no need to wait in yet another one
+                {
+                    "titel": "Tischlein",
+                    "nachricht": f"{what} für Thema oder Kochzeit unter Rezepte zu prüfen.",
+                    "art": "vorschlaege",
+                    "anzahl": n,
+                }
+            )
+        return found
+
+    def _propose_after_sync(self) -> None:
+        """Runs in the sync thread once the sync is through; a failure here is no failed sync and
+        no error at "Vorschläge holen"."""
+        try:
+            self.open_proposals()  # drops what got a theme in Paprika meanwhile: the count stays right
+            self.propose_new()
+        except Exception:  # noqa: BLE001 - best effort, the family can still ask by hand
+            log.exception("Vorschläge nach dem Abgleich fehlgeschlagen")
+
+    def proposal_count(self) -> int:
+        """Open proposals, each theme and each time counted: what the navigation shows."""
+        return self.store.open_proposal_count()
 
     def open_proposals(self) -> list[dict]:
         """Open proposals per recipe: {"uid", "name", "thema", "minuten"} (either may be missing)."""
@@ -1912,17 +1972,43 @@ class Tischlein:
         current = next((m for m in plan.meals if m.day == day), None)
         if current is None:
             raise KeyError(f"Kein Tag {day} im Plan")
+        # every dish shown on this day is out until the round is through: no going back and forth.
+        # The round belongs to the dish it left on the day: planned anew, picked, moved or undone, it starts over.
+        rounds = self._swap_rounds(week_start)
+        entry = rounds.get(day.isoformat(), {})
+        if entry.get("last") != current.recipe_uid:
+            entry = {}
+        shown = set(entry.get("shown", [])) | ({current.recipe_uid} if current.recipe_uid else set())
         keep = {m.day: m for m in plan.meals if m.day != day}
-        plan.meals = self._plan(week_start, keep=keep, exclude={current.recipe_uid} if current.recipe_uid else set())
-        if current.recipe_uid:
-            plan.meals = [
-                replace(current, reason="Keine Alternative zum Thema vorhanden")
-                if m.day == day and m.recipe_uid is None
-                else m
-                for m in plan.meals
-            ]
+        plan.meals = self._plan(week_start, keep=keep, exclude=shown)
+        picked = self._meal_on(plan, day)
+        if current.recipe_uid and picked.recipe_uid is None:
+            if len(shown) > 1:  # through: the dish stays as it was, the day card points on; next click starts over
+                plan.meals = [current if m.day == day else m for m in plan.meals]
+                rounds[day.isoformat()] = {"last": current.recipe_uid, "shown": [], "done": True}
+            else:
+                plan.meals = [
+                    replace(current, reason="Keine Alternative zum Thema vorhanden") if m.day == day else m
+                    for m in plan.meals
+                ]
+                rounds.pop(day.isoformat(), None)
+        else:
+            rounds[day.isoformat()] = {"last": picked.recipe_uid, "shown": sorted(shown), "done": False}
+        self.store.set_meta(f"anderes-gericht:{week_start.isoformat()}", json.dumps(rounds))
         self._save(plan)
         return plan
+
+    def _swap_rounds(self, week_start: date) -> dict:
+        return json.loads(self.store.meta(f"anderes-gericht:{week_start.isoformat()}") or "{}")
+
+    def swap_round_done(self, day: date) -> bool:
+        """Anderes Gericht has shown every dish of the theme and the day still has the last one."""
+        entry = self._swap_rounds(week_start_of(day)).get(day.isoformat(), {})
+        if not entry.get("done"):
+            return False
+        plan = self.store.plan(week_start_of(day))
+        meal = next((m for m in plan.meals if m.day == day), None) if plan else None
+        return bool(meal and meal.recipe_uid == entry.get("last"))
 
     # Rückgängig ------------------------------------------------------------------------
 

@@ -9,6 +9,7 @@ from tischlein.config import PlanConfig
 from tischlein.models import Recipe
 from tischlein.service import Tischlein
 from tischlein.store import Store
+from tischlein.views import week_view
 
 MONDAY = date(2026, 11, 16)
 DAY = [MONDAY + timedelta(days=i) for i in range(5)]
@@ -160,6 +161,34 @@ def test_leftovers_go_when_their_dish_is_swapped(svc):
     svc.set_leftovers(DAY[0], True)
     plan = meals(svc.swap(MONDAY, DAY[0]))
     assert not plan[DAY[1]].leftovers
+
+
+def test_anderes_gericht_goes_through_every_dish_of_the_theme_before_repeating(svc):
+    svc.store.upsert_recipe(Recipe("h3", "Hähnchen-Wraps", ("Hähnchen", "Kinder-OK")), "h3", {"uid": "h3"})
+    svc.store.upsert_recipe(Recipe("h4", "Hähnchen-Satay", ("Hähnchen",)), "h4", {"uid": "h4"})
+    shown = [meals(svc.generate(MONDAY))[DAY[0]]]
+    for _ in range(3):
+        shown.append(meals(svc.swap(MONDAY, DAY[0]))[DAY[0]])
+    uids = [m.recipe_uid for m in shown]
+    assert sorted(uids) == ["h1", "h2", "h3", "h4"]
+    assert uids[-1] == "h4"  # Kinder-OK first, the others after
+
+    done = meals(svc.swap(MONDAY, DAY[0]))[DAY[0]]
+    assert done == shown[-1]  # the dish stays as it was: nothing about the round goes to the calendar
+    assert svc.swap_round_done(DAY[0])
+    card = next(d for d in week_view(svc, MONDAY.isoformat(), MONDAY)["days"] if d["date"] == DAY[0])
+    assert card["swap_done"]  # the day card links on to Rezept wählen
+    again = meals(svc.swap(MONDAY, DAY[0]))[DAY[0]]  # the next round starts over
+    assert again.recipe_uid in {"h1", "h2", "h3"} and not svc.swap_round_done(DAY[0])
+
+
+def test_a_round_of_anderes_gericht_starts_over_when_the_day_changes_otherwise(svc):
+    svc.store.upsert_recipe(Recipe("h3", "Hähnchen-Wraps", ("Hähnchen", "Kinder-OK")), "h3", {"uid": "h3"})
+    svc.generate(MONDAY)
+    svc.swap(MONDAY, DAY[0])
+    svc.choose(DAY[0], "h1", today=MONDAY)  # by hand: the dishes shown before are no longer out
+    shown = {meals(svc.swap(MONDAY, DAY[0]))[DAY[0]].recipe_uid for _ in range(2)}
+    assert shown == {"h2", "h3"} and not svc.swap_round_done(DAY[0])
 
 
 def test_nachtrag_replaces_the_planned_dish_and_counts_as_cooked(svc):

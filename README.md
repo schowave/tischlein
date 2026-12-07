@@ -92,7 +92,8 @@ Das Prinzip ist „Sous-Chef“: Tischlein schlägt vor, die Familie gibt frei.
   Mittagsgerichte, mit Kalorien, Cookidoo ab 4 Sternen. Ein Tipp öffnet die Vorschau, von dort geht
   es nach Paprika. Cookidoo-Rezepte bringen ihre Thermomix-Schritte und Tipps mit.
 - **Vorschläge prüfen:** Das LLM schlägt für Rezepte ohne Thema ein Thema und ohne Kochzeit eine
-  Zeit vor; ihr bestätigt pro Zeile oder alles auf einmal.
+  Zeit vor; ihr bestätigt pro Zeile oder alles auf einmal. Neue Rezepte fragt Tischlein nach dem
+  Paprika-Abgleich von selbst; die Zahl der offenen Vorschläge steht an „Rezepte“ in der Leiste.
 - **Ideen:** neue Gerichte vom LLM, passend zu dem, was ihr mögt, mit Fortschrittsanzeige; per
   Klick als „Neu“ und „KI“ nach Paprika.
 - **Rezepte aus dem Netz:** einen Link von Chefkoch & Co. teilen oder einfügen, Tischlein zeigt
@@ -204,7 +205,7 @@ Import/Export im Paprika-Format exportieren und die Datei auf der Startseite hoc
 | `plan.portionen` | `4` | So viele Portionen plant Tischlein pro Gericht; die Einkaufsliste rechnet die Rezepte darauf um, pro Tag änderbar |
 | `plan.neu_slot` | `do` | Wochentag des Neu-Slots, `""` schaltet ihn ab |
 | `plan.cooldown_wochen` | `2` | Mindestabstand, bevor ein Gericht wiederkommt |
-| `plan.weitere_themen` | `["Fleisch"]` | Themen ohne eigenen Tag, für die Rezeptverwaltung |
+| `plan.weitere_themen` | `["Fleisch"]` | Themen ohne eigenen Tag: Rezeptverwaltung, Vorschläge, Themenwechsel |
 | `plan.feiertage_land` | `""` | Bundesland für Landesfeiertage, z. B. `"BW"`; leer = nur bundesweite |
 | `abgleich.alle_minuten` | `15` | Automatische Prüfung auf Änderungen in Paprika, `0` = aus |
 | `einkauf.vorrat` | Salz, Pfeffer, Öl … | Was nie auf die Einkaufsliste kommt |
@@ -250,10 +251,9 @@ uv run tischlein serve [--port 8080]                    # Web-Oberfläche und AP
 | `GET` | `/api/einkauf?woche=…` | Einkaufsliste der Woche |
 | `POST` | `/api/einkauf/{woche}/eintrag` | `{"name": "Kaffee", "menge": "500 g"}`, meldet sich bei Home Assistant |
 | `POST` | `/api/einkauf/{woche}/alle-erledigt`, `…/erledigte-entfernen` | Alles abhaken, Abgehakte entfernen |
-| `POST` | `/api/einkauf/{woche}/bring` | Ganze Liste noch einmal mit Bring abgleichen |
+| `GET` | `/api/einkauf/{woche}/bring` | Stand der Bring-Übergabe: übergeben, wann, was sich seitdem geändert hat |
+| `POST` | `/api/einkauf/{woche}/bring` | An Bring übergeben: nur, was seit der letzten Übergabe neu, anders oder weg ist |
 | `POST` | `/api/bring/listen` | Home Assistant meldet seine Bring-Listen (für die Auswahl in den Einstellungen) |
-| `GET` | `/api/bring/ziel` | Welche Bring-Liste Home Assistant abgleichen soll |
-| `POST` | `/api/bring/stand` | Home Assistant meldet die Bring-Liste (`todo.get_items`); Abgehaktes und Neues kommen an |
 | `POST` | `/api/ideen/start`, `GET /api/ideen/status` | Rezeptideen im Hintergrund erzeugen, Fortschritt |
 | `GET` | `/api/plan?woche=aktuell\|naechste\|JJJJ-MM-TT` | Wochenplan als JSON, mit Nachträgen statt des Geplanten |
 | `POST` | `/api/bewertung` | `{"datum": "JJJJ-MM-TT", "urteil": "gut\|mittel\|nie"}`: bewertet, was an dem Tag gegessen wurde |

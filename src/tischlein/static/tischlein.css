@@ -95,6 +95,11 @@ button, input, select { font: inherit; color: inherit; }
 .nav a[aria-current="page"] { background: var(--active); color: var(--text); }
 .nav svg { width: 16px; height: 16px; flex: none; }
 .nav .count { margin-left: auto; font-size: 12px; color: var(--muted); }
+/* open proposals at Rezepte: something to check; neutral, the accent is only for Kinder-OK and progress */
+.nav-badge {
+  margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
+}
 .tabbar, .top-settings { display: none; }
 .side-bottom { margin-top: auto; display: grid; gap: 8px; }
 .side-foot { padding: 0 10px; font-size: 12px; line-height: 16px; color: var(--muted); }
@@ -519,6 +524,8 @@ details[open] summary { color: var(--text); }
   .tabbar a[aria-current="page"] { color: var(--text); }
   .tabbar a[aria-current="page"] svg { color: var(--accent); }
   .tabbar svg { width: 22px; height: 22px; }
+  .tabbar a { position: relative; }
+  .tabbar .nav-badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
   /* while typing, the keyboard is up: the bar would float above it when scrolling (iPhone) */
   body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):focus, textarea:focus, select:focus) .tabbar { display: none; }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }

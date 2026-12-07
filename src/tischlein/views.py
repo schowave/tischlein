@@ -199,6 +199,8 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
                 if movable
                 else [],
                 "can_choose": bool(planned and not planned.skipped and d >= today and not (meal and meal.logged)),
+                # Anderes Gericht is through the theme: the card points on to Rezept wählen
+                "swap_done": d >= today and svc.swap_round_done(d),
                 "can_theme": bool(
                     d >= today and planned and not planned.skipped and not planned.leftovers and not logged
                 ),

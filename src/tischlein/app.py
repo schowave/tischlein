@@ -128,7 +128,8 @@ def _plan_json(plan: WeekPlan | None) -> dict:
     }
 
 
-def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) -> FastAPI:
+def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, today=date.today) -> FastAPI:
+    """`today`: the clock of the pages (tests fix it, so a week in the past stays the current one)."""
     if auto_sync is None:
         auto_sync = service is None  # the real server checks Paprika by itself, tests do not
     if service is None:
@@ -171,6 +172,8 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
     def render(request: Request, template: str, ctx: dict):
         email = request.headers.get("cf-access-authenticated-user-email")
         person = service.person_name(email) if email else ""
+        # open proposals (theme, time): a number at Rezepte, so the family knows there is something to check
+        ctx = {"proposal_count": service.proposal_count(), **ctx}
         return TEMPLATES.TemplateResponse(request, template, {**ctx, "person": person})
 
     def person_of(request: Request) -> str:
@@ -179,7 +182,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, woche: str | None = None, meldung: str = "", gelernt: str = ""):
-        v = week_view(service, woche, date.today(), toast=meldung, learned=gelernt)
+        v = week_view(service, woche, today(), toast=meldung, learned=gelernt)
         return render(request, "woche.html", {"v": v, "nav": "woche", "free_reasons": FREE_REASONS})
 
     @app.get("/rezepte", response_class=HTMLResponse)
@@ -342,7 +345,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
 
     @app.get("/tage/{day}/rezept", response_class=HTMLResponse)
     def choose_page(request: Request, day: date, q: str = ""):
-        v = choose_view(service, day, "waehlen", q, date.today())
+        v = choose_view(service, day, "waehlen", q, today())
         return render(request, "waehlen.html", {"v": v, "nav": "woche"})
 
     @app.post("/tage/{day}/rezept")
@@ -352,7 +355,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
 
     @app.get("/nachtrag", response_class=HTMLResponse)
     def cooked_page(request: Request, tag: date | None = None, q: str = ""):
-        v = choose_view(service, tag or date.today(), "nachtrag", q, date.today())
+        v = choose_view(service, tag or today(), "nachtrag", q, today())
         return render(request, "waehlen.html", {"v": v, "nav": "woche"})
 
     @app.post("/nachtrag")
@@ -471,7 +474,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
     def ideas_page(request: Request, hinweis: str | None = None, suche: str = "", quelle: str = ""):
         if re.search(r"https?://", suche):  # a link pasted into the search: straight to its preview
             return RedirectResponse(f"/rezept-holen?text={quote(suche.strip())}", status_code=303)
-        v = ideas_view(service, suche, date.today(), quelle)
+        v = ideas_view(service, suche, today(), quelle)
         return render(request, "ideen.html", {"v": v, "nav": "ideen", "hinweis": hinweis})
 
     @app.post("/ideen/erzeugen")
@@ -561,7 +564,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
 
     @app.get("/rueckblick", response_class=HTMLResponse)
     def review_page(request: Request, wochen: int = 8):
-        v = review_view(service, date.today(), max(1, min(wochen, 52)))
+        v = review_view(service, today(), max(1, min(wochen, 52)))
         return render(request, "rueckblick.html", {"v": v, "nav": "woche"})
 
     @app.post("/einstellungen/paprika/trennen")
@@ -597,7 +600,8 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
     @app.post("/plaene/{which}/tauschen")
     def ui_swap(which: str, tag: date = Form(...)):
         guard(service.swap, week(which), tag)
-        return to_day(which, tag, note=True)
+        # through the theme: the dish stays, the day card says what next; no note about a change
+        return to_day(which, tag, note=not service.swap_round_done(tag))
 
     @app.post("/plaene/{which}/rueckgaengig")
     def ui_undo(which: str):
@@ -732,11 +736,11 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None) 
 
     @app.get("/api/heute")
     def api_today():
-        return service.day_info(date.today())
+        return service.day_info(today())
 
     @app.get("/api/morgen")
     def api_tomorrow():
-        return service.day_info(date.today() + timedelta(days=1))
+        return service.day_info(today() + timedelta(days=1))
 
     @app.get("/kalender.ics")
     def calendar():

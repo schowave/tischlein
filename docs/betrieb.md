@@ -47,6 +47,8 @@
   beide Knöpfe; `tischlein_antwort` schickt den Tap an `POST /api/bewertung` (`datum`, `urteil`:
   gut, mittel, nie) bzw. `POST /api/plaene/freigeben` (`woche`).
   Gibt jemand eine Woche frei, kommt „<Name> hat die Woche ab 16.11. freigegeben: Mo …“ mit `art: freigabe`.
+  Bringt ein Paprika-Abgleich neue Rezepte, holt Tischlein mit dem LLM Vorschläge für Thema und Kochzeit
+  und meldet „3 Vorschläge für Thema oder Kochzeit unter Rezepte zu prüfen.“ mit `art: vorschlaege` und `anzahl`.
   **Bring-Übergabe** (Liste unter Einstellungen → Bring): „An Bring übergeben“ bzw. „Bring aktualisieren“
   in der Einkaufsliste schickt den Unterschied zur letzten Übergabe der Woche als `art: bring_sync`
   (`offen` [{name, menge}]: neu oder andere Menge, `weg` [name]: abgehakt, gelöscht oder beim Neu-Sammeln

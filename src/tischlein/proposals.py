@@ -10,15 +10,16 @@ MAX_MINUTES = 600
 
 SYSTEM = (
     "Du ordnest Rezepte einer Familie in Deutschland ein. Antworte nur mit JSON. "
-    "Für jedes Rezept nennst du das Protein-Thema, das am besten passt, und die gesamte Zeit vom "
+    "Für jedes Rezept nennst du das Thema, das am besten passt, und die gesamte Zeit vom "
     "Anfangen bis zum Essen in Minuten (Vorbereiten, Kochen, Backen, ohne Ruhezeit über Nacht). "
+    "Passen mehrere Themen, nimmst du das, das in der Liste zuerst steht. "
     "Passt keines der Themen, lässt du das Thema leer. Rate nicht: Maßgeblich sind die Zutaten."
 )
 
 
 def build_prompt(recipes: list[dict], themes: list[str]) -> str:
     """`recipes`: [{"nr", "name", "zutaten": [...], "schritte": int}]."""
-    lines = [f"Mögliche Themen: {', '.join(themes)}.", "", "Rezepte:"]
+    lines = [f"Mögliche Themen, das zuerst genannte passende gilt: {', '.join(themes)}.", "", "Rezepte:"]
     for r in recipes:
         lines.append(f"{r['nr']}. {r['name']} – Zutaten: {', '.join(r['zutaten'][:14]) or 'unbekannt'}")
     lines += ["", 'Antwortformat: {"rezepte": [{"nr": 1, "thema": "<Thema oder leer>", "minuten": 30}]}']

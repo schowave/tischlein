@@ -26,8 +26,11 @@
 {%- else %}<g transform="scale(0.6667)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></g>
 {%- endif %}</svg>
 {%- endmacro %}
+{% set open_props = proposal_count | default(0) %}
 {% macro nav_link(key, href, label) -%}
-<a href="{{ href }}" title="{{ label }}" {% if nav == key %}aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>
+{%- set badge = open_props if key == 'rezepte' else 0 -%}
+{%- set note = ('1 Vorschlag zu prüfen' if badge == 1 else badge ~ ' Vorschläge zu prüfen') if badge else '' -%}
+<a href="{{ (href ~ '#vorschlaege') if badge else href }}" title="{{ label }}{% if badge %} · {{ note }}{% endif %}" {% if nav == key %}aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if badge %}<span class="nav-badge" aria-hidden="true">{{ badge }}</span><span class="sr-only">, {{ note }}</span>{% endif %}</a>
 {%- endmacro %}
 {# Four areas: the week, the shopping, the own recipes, finding new ones. The Rückblick lives under the week. #}
 {% set sections = [('woche', '/', 'Woche'), ('einkauf', '/einkauf', 'Einkauf'), ('rezepte', '/rezepte', 'Rezepte'), ('ideen', '/ideen', 'Neues finden')] %}

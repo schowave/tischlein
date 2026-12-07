@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import random
 from datetime import date
@@ -91,6 +92,21 @@ def test_sync_endpoints(export_bytes):
     plan = c.post("/api/plaene/naechste/erzeugen").json()  # still plans with cached recipes
     assert "Anmeldung" in plan["sync_fehler"]
     assert plan["mahlzeiten"][2]["gericht"] == "Rezept R1"
+
+
+def test_a_sync_remembers_only_the_recipes_it_brought_for_proposals():
+    from test_paprika_sync import FakePaprika, recipe
+    from test_paprika_sync import client as paprika_client
+
+    fake = FakePaprika({"R1": recipe("R1", "h1", ["c-fisch"])})
+    svc = Tischlein(Store(":memory:"), PlanConfig(), rng=random.Random(0), paprika=paprika_client(fake))
+    svc.sync_paprika()  # the first sync brings everything: that is no "new"
+    assert svc.store.meta("vorschlaege_neu") is None
+    fake.recipes["R2"] = recipe("R2", "h2", [])
+    svc.sync_paprika()
+    assert json.loads(svc.store.meta("vorschlaege_neu")) == ["R2"]
+    assert svc.propose_new() == 0  # no LLM: nothing asked, and R2 is not kept for every sync
+    assert svc.store.meta("vorschlaege_neu") == "[]"
 
 
 def test_sync_not_configured(client):

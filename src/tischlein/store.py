@@ -650,6 +650,21 @@ class Store:
         return [{"uid": u, "kind": k, "value": v, "state": s} for u, k, v, s in rows]
 
     @_locked
+    def open_proposal_count(self) -> int:
+        """Open proposals of recipes that still exist."""
+        sql = (
+            "SELECT COUNT(*) FROM proposals p JOIN recipes r ON r.uid = p.recipe_uid"
+            " WHERE p.state = 'offen' AND p.value != ''"
+        )
+        return self.db.execute(sql).fetchone()[0]
+
+    @_locked
+    def remove_proposals(self, kind: str, value: str) -> None:
+        """Forget the proposals of one kind with this value, so the recipes are asked again."""
+        with self.db:
+            self.db.execute("DELETE FROM proposals WHERE kind = ? AND value = ?", (kind, value))
+
+    @_locked
     def set_proposal(self, recipe_uid: str, kind: str, state: str | None) -> None:
         """state None = done with it (accepted): the row goes."""
         with self.db:

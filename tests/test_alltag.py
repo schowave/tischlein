@@ -2,6 +2,7 @@
 
 import json
 import random
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -346,6 +347,34 @@ def test_no_fitting_theme_is_remembered_and_a_failing_llm_is_reported(svc):
         svc.generate_proposals()
 
 
+def test_a_new_theme_asks_again_where_none_fitted(svc):
+    names = [n[0] for n in sorted(RECIPES.values(), key=lambda r: r[0].casefold())]
+    nr = names.index("Gemüsepfanne") + 1
+    llm = with_llm(
+        svc,
+        [{"rezepte": [{"nr": nr, "thema": ""}]}, {"rezepte": [{"nr": nr, "thema": "vegetarisch"}]}],
+    )
+    assert svc.generate_proposals() == 0
+    svc.config = replace(svc.config, extra_themes=("Vegetarisch",))
+    assert any(r.uid == "x1" and theme for r, theme, _ in svc._proposal_candidates())
+    assert svc.generate_proposals() == 1
+    assert "Vegetarisch" in llm.prompts[1] and "zuerst" in llm.prompts[1]
+    assert svc.open_proposals()[0]["thema"] == "Vegetarisch"
+
+
+def test_new_recipes_get_proposals_after_the_sync_and_the_family_hears_of_it(svc):
+    hook = Hook(svc)
+    llm = with_llm(svc, [{"rezepte": [{"nr": 1, "thema": "Eier/Quark"}]}])
+    assert svc.propose_new() == 0 and not llm.prompts  # nothing new from a sync: the backlog is not asked
+    svc._remember_new_recipes({"x1"})
+    assert svc.propose_new() == 1
+    assert len(llm.prompts) == 1 and "Gemüsepfanne" in llm.prompts[0] and "Spaghetti" not in llm.prompts[0]
+    assert hook.sent[-1]["art"] == "vorschlaege" and "1 Vorschlag" in hook.sent[-1]["nachricht"]
+    assert svc.propose_new() == 0 and len(hook.sent) == 1  # asked once: quiet at the next sync
+    page = TestClient(create_app(svc, auto_sync=False)).get("/").text
+    assert 'class="nav-badge"' in page and "1 Vorschlag zu prüfen" in page
+
+
 def test_a_theme_set_by_hand_drops_the_open_proposal(svc):
     svc.store.add_proposals([("x1", "thema", "Fisch")])
     assert svc.open_proposals()[0]["thema"] == "Fisch"
@@ -539,7 +568,7 @@ def test_api_plan_shows_what_was_cooked_instead(svc):
 
 def test_navigation_has_three_areas_and_the_review_hangs_under_the_week(svc):
     svc.generate(MONDAY)
-    client = TestClient(create_app(svc, auto_sync=False))
+    client = TestClient(create_app(svc, auto_sync=False, today=lambda: MONDAY))
     page = client.get("/?woche=2026-11-16").text
     tabbar = page.split('<nav class="tabbar"')[1]
     assert "Einkauf" in tabbar and "Rezepte" in tabbar and "Ideen" not in tabbar and "Rückblick" not in tabbar
@@ -549,7 +578,7 @@ def test_navigation_has_three_areas_and_the_review_hangs_under_the_week(svc):
 
 def test_days_move_only_through_the_menu_and_the_decisions_come_first(svc):
     svc.generate(NEXT, today=DAY[2])
-    client = TestClient(create_app(svc, auto_sync=False))
+    client = TestClient(create_app(svc, auto_sync=False, today=lambda: DAY[2]))
     page = client.get("/?woche=2026-11-23").text
     monday = page.split('id="tag-2026-11-23"')[1].split("</article>")[0]
     assert "day-grip" not in page and "ziehen.js" not in page  # no dragging: it happened by accident
