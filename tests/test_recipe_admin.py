@@ -1,4 +1,5 @@
 import json
+import threading
 
 import pytest
 from test_tagging import WritablePaprika, client
@@ -117,19 +118,24 @@ def test_background_sync_reports_progress_and_result(svc):
     svc.fake.recipes["R3"] = {"uid": "R3", "name": "Neu", "categories": [], "hash": "z"}
     seen = []
     original = svc.paprika.sync
+    joined = threading.Event()  # the fake is fast: hold the sync until the second start has come
 
     def spy(cache, progress=None):
         def record(phase, done, total):
             seen.append((phase, done, total))
             progress(phase, done, total)
 
+        assert joined.wait(5)
         return original(cache, progress=record)
 
     svc.paprika.sync = spy
     state = svc.start_sync()
     assert state["laeuft"] is True
+    thread = svc._sync_thread
     assert svc.start_sync()["laeuft"] is True  # a second start joins the running sync
-    svc._sync_thread.join(5)
+    assert svc._sync_thread is thread
+    joined.set()
+    thread.join(5)
 
     status = svc.sync_status()
     assert status["laeuft"] is False and status["fehler"] is None
