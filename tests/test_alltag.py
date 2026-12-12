@@ -14,7 +14,7 @@ from tischlein.config import PlanConfig, parse_config
 from tischlein.models import Recipe
 from tischlein.service import Tischlein
 from tischlein.store import Store
-from tischlein.views import review_view, week_view
+from tischlein.views import dish_days, review_view, week_view
 
 MONDAY = date(2026, 11, 16)
 NEXT = MONDAY + timedelta(weeks=1)
@@ -593,3 +593,16 @@ def test_days_move_only_through_the_menu_and_the_decisions_come_first(svc):
     assert menu.index("Verschieben auf") < menu.index("Rezept wählen") and "Anderes Gericht" not in menu
     foot = page.split('class="week-foot"')[1]
     assert foot.index("Woche freigeben") < foot.index("Einkaufsliste") < foot.index("Woche neu planen")
+
+
+def test_shopping_shows_the_day_also_for_a_dish_with_a_comma_in_its_name():
+    dishes = [
+        {"name": "Spinat, Spiegelei und Salzkartoffeln", "day": "Montag"},
+        {"name": "Spinat", "day": "Mittwoch"},
+        {"name": "Zwiebelkuchen", "day": "Freitag"},
+    ]
+    assert dish_days("Spinat, Spiegelei Und Salzkartoffeln", dishes) == ["Mo"]
+    assert dish_days("Zwiebelkuchen, Spinat, Spiegelei und Salzkartoffeln", dishes) == ["Mo", "Fr"]
+    assert dish_days("Spinat", dishes) == ["Mi"]
+    # a dish that is no longer planned shows no day instead of its long name
+    assert dish_days("Gulasch", dishes) == []

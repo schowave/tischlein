@@ -604,7 +604,7 @@ details[open] summary { color: var(--text); }
 .shop-meta:empty { display: none; }
 .shop-item.is-done .shop-name { text-decoration: line-through; color: var(--muted); }
 .shop-item .btn { grid-row: 1; grid-column: 3; }
-.shop-days { grid-row: 1; grid-column: 2; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.shop-days { grid-row: 1; grid-column: 2; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .shop-del { color: var(--faint); }
 .btn-icon { width: 44px; height: 44px; padding: 0; display: inline-grid; place-items: center; margin: -6px -8px -6px 0; }
 .btn-icon svg { width: 18px; height: 18px; }

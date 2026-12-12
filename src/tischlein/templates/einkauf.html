@@ -4,9 +4,7 @@
 {% block content %}
 {# One row; the same entry is rendered in its aisle and under "Im Wagen", the state decides where it shows. #}
 {% macro row(i, in_cart) %}
-{% set dishes = i.recipes.split(', ') if i.recipes and not i.manual else [] %}
 {# the day a dish is cooked says enough while shopping; the full names sit in the tooltip #}
-{% set days = [] %}{% for n in dishes %}{% set d = v.dishes | selectattr('name', 'equalto', n) | first %}{% set _ = days.append(d.day[:2] if d else n) %}{% endfor %}
 <li class="shop-item" data-id="{{ i.id }}" x-show="shown({{ i.id }}, {{ 'true' if in_cart else 'false' }})"{% if in_cart %} x-cloak{% endif %}>
   <label>
     <input type="checkbox" :checked="items[{{ i.id }}].done" @change="toggle({{ i.id }}, $event.target.checked)">
@@ -17,8 +15,8 @@
   </label>
   {% if in_cart %}
   <span class="shop-meta" x-show="items[{{ i.id }}].by" x-text="'abgehakt von ' + items[{{ i.id }}].by"></span>
-  {% elif days %}
-  <span class="shop-days" title="für {{ dishes | join(', ') }}">{{ days | unique | join(' · ') }}</span>
+  {% elif i.days %}
+  <span class="shop-days" title="für {{ i.recipes }}">{{ i.days | join(' · ') }}</span>
   {% endif %}
   <button type="button" class="btn btn-ghost btn-icon shop-del" @click="remove({{ i.id }})" aria-label="{{ i.name }} löschen" title="Löschen">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5"/></svg>

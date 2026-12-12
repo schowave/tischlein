@@ -365,6 +365,24 @@ def settings_view(svc: Tischlein, base_url: str) -> dict:
 FREE_REASONS = ["Urlaub", "Auswärts essen", "Kita / Schule", "Reste vom Vortag", "Kein Mittagessen"]
 
 
+def dish_days(recipes: str, dishes: list[dict]) -> list[str]:
+    """The cooking days ("Mo", "Mi") of the dishes an entry is for, in week order.
+
+    The entry keeps its dishes as one text joined with ", ", and a dish name may itself hold a
+    comma ("Spinat, Spiegelei und Salzkartoffeln"): whole names are matched, longest first, so a
+    shorter name inside a longer one does not count twice.
+    """
+    rest = f", {recipes.casefold()}, "
+    found = set()
+    for d in sorted(dishes, key=lambda d: len(d["name"]), reverse=True):
+        key = f", {d['name'].casefold()}, "
+        if key in rest:
+            rest = rest.replace(key, ", ", 1)
+            found.add(id(d))
+    days = [d["day"][:2] for d in dishes if id(d) in found]
+    return list(dict.fromkeys(days))
+
+
 def shopping_view(svc: Tischlein, week_start: date, which: str) -> dict:
     items = svc.store.shopping(week_start)
     groups: dict[str, list[dict]] = {}
@@ -387,6 +405,8 @@ def shopping_view(svc: Tischlein, week_start: date, which: str) -> dict:
         if plan
         else []
     )
+    for i in items:
+        i["days"] = [] if i["manual"] else dish_days(i["recipes"] or "", dishes)
     return {
         "which": which,
         "start": week_start,
