@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
+from pathlib import Path
 
-from . import season, shopping, webrecipe
+from . import changelog, season, shopping, webrecipe
 from .config import WEEKDAY_NAMES
 from .models import Recipe, WeekPlan, with_cooked
 from .planner import is_lunch, week_start_of
@@ -605,4 +606,24 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
         "last": last,
         "week_list": weeks_out,
         "today": today,
+    }
+
+
+CHANGELOG = Path(__file__).parent / "changelog.md"
+
+
+def changelog_view(current: str) -> dict:
+    """Was ist neu: every version, newest first; the running one is marked."""
+    releases = changelog.parse(CHANGELOG.read_text(encoding="utf-8"))
+    return {
+        "current": current,
+        "releases": [
+            {
+                "version": r.version,
+                "date": r.date,
+                "current": r.version == current,
+                "sections": [{"title": s.title, "lines": [changelog.inline(x) for x in s.lines]} for s in r.sections],
+            }
+            for r in releases
+        ],
     }

@@ -29,6 +29,7 @@ from .planner import week_start_of
 from .service import Tischlein, from_env
 from .views import (
     FREE_REASONS,
+    changelog_view,
     choose_view,
     cook_view,
     ideas_view,
@@ -758,6 +759,10 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         return FileResponse(
             HERE / "static" / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"}
         )
+
+    @app.get("/neu", response_class=HTMLResponse)
+    def whats_new(request: Request):
+        return render(request, "neu.html", {"v": changelog_view(VERSION), "nav": "einstellungen"})
 
     @app.get("/healthz")
     def health():

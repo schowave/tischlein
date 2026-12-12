@@ -37,6 +37,7 @@ src/tischlein/
   static/      tischlein.css; rezepte.js, ideen.js, einkauf.js = Alpine-Komponenten (Markup im Template);
                holen.js: „Nach Paprika übernehmen“ im Hintergrund mit Schritten (/api/rezept-holen/*);
                stay.js: Formulare mit data-stay schicken ohne Neuladen ab (keine springende Seite);
+               update.js: neue Version auf dem Server → „Neu laden“, nach einem Update Hinweis auf „Was ist neu“;
                menus.js: Dropdowns (details.free-menu) schließen sich gegenseitig, bei Klick daneben und Escape;
                auf dem Handy kommen sie als Blatt von unten (CSS);
                die Leiste hat vier Bereiche (Woche, Einkauf, Rezepte, Neues finden = ideen.html: Stöbern, Link, Ideen)
@@ -52,13 +53,14 @@ src/tischlein/
   shopping.py  Einkaufsliste: Zutaten sammeln, Vorräte filtern, LLM-Prompt und -Antwort
   ideas.py     Rezeptideen: LLM-Prompt, Antwort prüfen, neues Paprika-Rezept bauen
   season.py    Saisonkalender für Deutschland, Saisonzutaten eines Rezepts, Gewichtungsfaktor
+  changelog.py changelog.md (Release-Notizen, Quelle für /neu und `tischlein notizen`) lesen
   proposals.py Vorschläge für Thema und Kochzeit: LLM-Prompt und -Antwort
   webrecipe.py Web-Rezepte: schema.org-Rezept oder LLM-Antwort lesen, Thema vorschlagen, Paprika-Rezept
                bauen; das Abrufen (nur öffentliche Adressen, 3 MB, 10 s) macht service.py
   llm.py       Client für OpenAI-kompatible Chat-API (z. B. LiteLLM), Transport injizierbar
   migrations/  Alembic-Revisionen; Store._migrate hebt die DB beim Start auf head
   app.py       FastAPI: Web-UI (Jinja), JSON-API, /kalender.ics
-  cli.py       import | sync | plan | tags-anwenden | serve
+  cli.py       import | sync | plan | tags-anwenden | notizen | serve
 ```
 
 Beim Umsetzen:

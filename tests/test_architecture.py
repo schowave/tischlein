@@ -21,6 +21,7 @@ PURE = [
     "webrecipe.py",
     "season.py",
     "proposals.py",
+    "changelog.py",
 ]
 FORBIDDEN = {
     "sqlite3",

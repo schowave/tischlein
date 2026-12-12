@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" data-version="{{ version }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -53,7 +53,7 @@
     <div class="side-bottom">
       {% block sidefoot %}{% endblock %}
       {% if person %}<p class="side-person">Angemeldet als <strong>{{ person }}</strong></p>{% endif %}
-      <p class="side-version">Version {{ version }}</p>
+      <p class="side-version"><a href="/neu" title="Was ist neu">Version {{ version }}</a></p>
     </div>
   </header>
   <main class="sheet">
@@ -66,6 +66,13 @@
     </div>
   </main>
 </div>
+{# a new release on the server: offer to reload; after one, point to what changed (update.js) #}
+<div class="toast update-toast" id="update-toast" role="status" aria-live="polite" hidden>
+  <span id="update-text"></span>
+  <button type="button" class="toast-action" id="update-reload" hidden>Neu laden</button>
+  <a class="toast-action" id="update-news" href="/neu" hidden>Was ist neu</a>
+  <button type="button" class="toast-close" id="update-close" aria-label="Hinweis schließen"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
+</div>
 {# phone tab bar: outside the sticky header, because iOS moves a fixed element inside a sticky one along with it #}
 <nav class="tabbar" aria-label="Bereiche">
   {% for key, href, label in sections %}{{ nav_link(key, href, label) }}{% endfor %}
@@ -73,6 +80,7 @@
 <script src="{{ asset('sync.js') }}" defer></script>
 <script src="{{ asset('stay.js') }}" defer></script>
 <script src="{{ asset('menus.js') }}" defer></script>
+<script src="{{ asset('update.js') }}" defer></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});</script>
 {% block scripts %}{% endblock %}
 </body>

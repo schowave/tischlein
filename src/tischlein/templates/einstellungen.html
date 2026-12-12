@@ -208,6 +208,19 @@
       {% endif %}
     </div>
   </section>
+
+  <section class="setting" id="version" aria-labelledby="version-h">
+    <div class="setting-label">
+      <h2 id="version-h">Version</h2>
+      <p class="wide-only">Neue Versionen spielt der Server von selbst ein. Ist eine da, bietet Tischlein unten an, die Seite neu zu laden.</p>
+    </div>
+    <div class="panel setting-panel">
+      <div class="state-row">
+        <span>Tischlein {{ version }}</span>
+        <a class="linkish" href="/neu">Was ist neu</a>
+      </div>
+    </div>
+  </section>
 </div>
 {% endblock %}
 {% block scripts %}

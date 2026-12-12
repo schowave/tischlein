@@ -345,3 +345,15 @@ def test_static_files_get_a_new_address_when_their_content_changes(tmp_path, mon
     file.write_text("zwei")
     os.utime(file, ns=(1, 1))  # also when the clock is too coarse to tell the two writes apart
     assert webapp.asset("x.js") != first
+
+
+def test_was_ist_neu_lists_every_version_and_marks_the_running_one(client):
+    from tischlein.app import VERSION
+
+    page = client.get("/neu").text
+    assert "Was ist neu" in page and f"Version {VERSION}" in page and "Läuft gerade" in page
+    assert "Version 0.1.0" in page  # the first release is there too
+    # every page knows its version, so update.js can tell when the server has a newer one
+    week = client.get("/").text
+    assert f'data-version="{VERSION}"' in week and 'id="update-toast"' in week and 'href="/neu"' in week
+    assert 'href="/neu"' in client.get("/einstellungen").text

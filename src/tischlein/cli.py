@@ -30,7 +30,19 @@ def main(argv: list[str] | None = None) -> None:
     serve.add_argument("--host", default="0.0.0.0")
     serve.add_argument("--port", type=int, default=8080)
     serve.add_argument("--reload", action="store_true", help="bei Codeänderungen neu laden (nur Entwicklung)")
+    notes = sub.add_parser("notizen", help="Release-Notizen einer Version aus changelog.md (für gh release create)")
+    notes.add_argument("version", help="X.Y.Z")
     args = parser.parse_args(argv)
+
+    if args.cmd == "notizen":
+        from . import changelog
+
+        text = (Path(__file__).parent / "changelog.md").read_text(encoding="utf-8")
+        try:
+            print(changelog.notes(text, args.version))
+        except KeyError as e:
+            raise SystemExit(e.args[0]) from None
+        return
 
     if args.cmd == "serve":
         import uvicorn

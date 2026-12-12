@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Was ist neu · Tischlein{% endblock %}
+{% macro line(parts) -%}
+{%- for kind, text in parts -%}
+{%- if kind == 'strong' %}<strong>{{ text }}</strong>{% elif kind == 'code' %}<code>{{ text }}</code>{% else %}{{ text }}{% endif -%}
+{%- endfor -%}
+{%- endmacro %}
+{% block content %}
+<section class="title">
+  <div>
+    <h1>Was ist neu</h1>
+    <p>Ihr nutzt Version {{ v.current }}. Hier steht, was sich mit jeder Version geändert hat, die neueste oben.</p>
+  </div>
+</section>
+
+<div class="changelog">
+  {% for r in v.releases %}
+  <article class="release" id="v{{ r.version }}" aria-labelledby="v{{ r.version }}-h">
+    <header class="release-head">
+      <h2 id="v{{ r.version }}-h">Version {{ r.version }}</h2>
+      {% if r.date %}<span class="muted num">{{ r.date }}</span>{% endif %}
+      {% if r.current %}<span class="pill pill-kid"><span class="pill-dot"></span>Läuft gerade</span>{% endif %}
+    </header>
+    {% for s in r.sections %}
+    {% if s.title %}<h3>{{ s.title }}</h3>{% endif %}
+    <ul>
+      {% for parts in s.lines %}<li>{{ line(parts) }}</li>{% endfor %}
+    </ul>
+    {% endfor %}
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}
