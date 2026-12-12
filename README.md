@@ -332,6 +332,7 @@ kommen strikt aus `uv.lock`. CI und Docker-Build nutzen dieselben Tasks, ein gr�
 mise trust && mise run setup   # Werkzeuge, Abhängigkeiten, Pre-commit-Hook
 mise run check                 # ruff und Tests, wie im CI
 mise run serve                 # lokal auf :8080, liest .env falls vorhanden, lädt bei Änderungen neu
+mise run demo                  # wie serve, mit erfundenen Demo-Daten (data-demo), erster freier Port ab 8091
 mise run docker:build          # Image bauen
 mise tasks                     # alle Tasks
 ```

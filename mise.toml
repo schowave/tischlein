@@ -50,6 +50,16 @@ depends = ["lint", "test"]
 description = "Web-Oberfläche lokal starten (lädt bei Änderungen an Code, Templates, CSS, JS neu), liest .env"
 run = "if [ -f .env ]; then set -a; . ./.env; set +a; fi; exec uv run --frozen tischlein serve --port ${PORT:-8080} --reload"
 
+[tasks.demo]
+description = "Wie serve, aber mit frischen Demo-Daten in data-demo (8 erfundene Rezepte, Wochenplan, Einkaufsliste); ohne .env, also ohne Paprika; nimmt den ersten freien Port ab 8091 (oder PORT)"
+run = """
+uv run --frozen python scripts/demo.py data-demo
+port="${PORT:-8091}"
+while lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; do port=$((port + 1)); done
+echo "Demo: http://localhost:$port"
+exec env -u PAPRIKA_EMAIL -u PAPRIKA_PASSWORD TISCHLEIN_DB=data-demo/tischlein.db uv run --frozen tischlein serve --port "$port" --reload
+"""
+
 [tasks."app:start"]
 description = "Server im Hintergrund starten und warten, bis er antwortet (zum Ansehen der App; Log in data/dev-server.log)"
 run = "./scripts/dev-server.sh start"
