@@ -38,3 +38,10 @@ def shopping_right_away(monkeypatch):
     from tischlein.service import Tischlein
 
     monkeypatch.setattr(Tischlein, "shopping_delay", None)
+
+
+@pytest.fixture
+def ohne_feiertage(monkeypatch):
+    """For tests on "naechste" that are not about holidays: the real next week may hold one
+    (21.–27.12.2026 has both Christmas days) and then shows "Doch kochen" or refuses a day."""
+    monkeypatch.setattr("tischlein.service.holidays_between", lambda *_: {})

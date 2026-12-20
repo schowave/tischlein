@@ -241,6 +241,7 @@ def test_accepting_onto_a_picked_day_plans_it_there_and_undo_takes_back_the_draf
     assert svc.store.plan(nxt) is None  # the draft came with it, so it goes with it
 
 
+@pytest.mark.usefixtures("ohne_feiertage")
 def test_accepting_in_the_background_reports_each_step_and_where_to_go(svc):
     import time
 

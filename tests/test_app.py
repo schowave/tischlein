@@ -203,6 +203,7 @@ def test_sync_start_and_status_endpoints():
     assert c.post("/api/sync/start").status_code == 502
 
 
+@pytest.mark.usefixtures("ohne_feiertage")
 def test_new_pages_render_and_actions_work(client):
     plan = client.post("/api/plaene/naechste/erzeugen").json()
     monday = plan["mahlzeiten"][0]["datum"]
