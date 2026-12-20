@@ -21,7 +21,7 @@ fi
 pveam update >/dev/null
 template="$(pveam available --section system | awk '{print $2}' | grep -E '^debian-13-standard_.*_amd64\.tar\.zst$' | sort -V | tail -1)"
 test -n "$template"
-pveam list local | grep -q "$template" || pveam download local "$template"
+grep -q "$template" <<<"$(pveam list local)" || pveam download local "$template"
 
 pct create "$CTID" "local:vztmpl/$template" \
   --hostname "$NAME" --description "Tischlein – Familien-Essensplan (github.com/schowave/tischlein)" \

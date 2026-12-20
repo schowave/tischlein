@@ -9,7 +9,7 @@ log() { echo "tischlein-update: $*"; }
 before="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)"
 docker compose pull --quiet
 after="$(docker image inspect --format '{{.Id}}' "$image")"
-if [ "$before" = "$after" ] && docker compose ps --status running --quiet | grep -q .; then
+if [ "$before" = "$after" ] && grep -q . <<<"$(docker compose ps --status running --quiet)"; then
   exit 0  # nichts Neues, Container läuft
 fi
 
@@ -18,7 +18,7 @@ log "neue Version $version wird gestartet"
 docker compose up -d --remove-orphans
 
 for _ in $(seq 1 30); do
-  if curl -sf http://localhost:8080/healthz | grep -q "\"version\":\"$version\""; then
+  if grep -q "\"version\":\"$version\"" <<<"$(curl -sf http://localhost:8080/healthz)"; then
     log "Version $version läuft"
     docker image prune -f >/dev/null
     if [ -n "${HA_WEBHOOK_URL:-}" ]; then
