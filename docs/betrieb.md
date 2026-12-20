@@ -27,8 +27,10 @@
 ## Zugriff von außen
 
 - Keine eigene Anmeldung. Von außen nur über Cloudflare Tunnel (LXC 102) **mit Cloudflare
-  Access**, Anwendung `familie-dienste`. Für `/kalender/*` eine Bypass-Anwendung: Der
-  iPhone-Kalender kann sich nicht anmelden, der geheime Schlüssel im Link schützt ihn.
+  Access**, eigene Anwendung `Tischlein` mit Policy `tischlein` (seit 2026-12-20; Mailcode
+  oder Google, ohne TOTP, Anmeldung gilt einen Monat). Für `/kalender/*` die
+  Bypass-Anwendung `Tischlein Kalender`: Der iPhone-Kalender kann sich nicht anmelden, der
+  geheime Schlüssel im Link schützt ihn.
   Einrichtung und Fallen: homelab-Repo, `docs/betrieb/cloudflare-access.md`.
 - `tischlein serve` wertet `X-Forwarded-Proto`/`Host` aus, damit Abo-Links die öffentliche
   https-Adresse tragen.
