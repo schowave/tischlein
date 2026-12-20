@@ -5,6 +5,11 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.16.1 · 21.12.2026
+
+## Geändert
+- **Unter der Haube:** Tischlein läuft auf neueren Versionen seiner Bausteine (Webserver, Python-Bibliotheken). Für euch ändert sich nichts, alles funktioniert wie bisher.
+
 # 0.16.0 · 12.12.2026
 
 ## Neu
