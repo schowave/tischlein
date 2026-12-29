@@ -5,6 +5,11 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.16.2 · 29.12.2026
+
+## Geändert
+- **Unter der Haube:** Tischlein läuft auf einer neueren Version seines Webservers. Für euch ändert sich nichts, alles funktioniert wie bisher.
+
 # 0.16.1 · 21.12.2026
 
 ## Geändert
