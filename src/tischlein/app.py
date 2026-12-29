@@ -102,6 +102,11 @@ class RatingIn(BaseModel):
     von: str = ""
 
 
+class NotCookedIn(BaseModel):
+    datum: date
+    von: str = ""
+
+
 class ApproveIn(BaseModel):
     woche: date
     von: str = ""
@@ -509,9 +514,19 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         return RedirectResponse(target, 303)
 
     @app.post("/nachtrag/{day}/entfernen")
-    def ui_remove_cooked(day: date, woche: str | None = Form(None)):
+    def ui_remove_cooked(day: date, woche: str | None = Form(None), zurueck: str = Form("")):
         service.remove_cooked(day)
+        if zurueck.startswith("/rueckblick"):
+            return RedirectResponse(zurueck, status_code=303)
         return to_day(woche, day, note=True)
+
+    @app.post("/nicht-gekocht")
+    def ui_not_cooked(request: Request, tag: date = Form(...), woche: str | None = Form(None), zurueck: str = Form("")):
+        """„Gab's nicht“ next to the ratings."""
+        guard(service.set_not_cooked, tag, person_of(request), today())
+        if zurueck.startswith("/rueckblick"):
+            return RedirectResponse(zurueck, status_code=303)
+        return to_day(woche, tag, note=True)
 
     @app.post("/bewertung")
     def ui_rate(
@@ -840,6 +855,11 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     def api_rate(body: RatingIn):
         """The answer to „Wie war's?“ from Home Assistant: rates what was eaten that day."""
         return {"ok": True, "gericht": guard(service.rate_day, body.datum, body.urteil, body.von)}
+
+    @app.post("/api/nicht-gekocht")
+    def api_not_cooked(body: NotCookedIn):
+        """„Gab's nicht“ from the notification: the dish of that day does not count as cooked."""
+        return {"ok": True, "gericht": guard(service.set_not_cooked, body.datum, body.von, today())}
 
     @app.post("/api/plaene/freigeben")
     def api_approve(body: ApproveIn):

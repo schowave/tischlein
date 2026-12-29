@@ -25,6 +25,8 @@ Commit-Nachrichten; die Spalte „Code“ nennt, wo sie im Code heißen.
 | Im Wagen | Abgehakte Zutaten, unten auf der Einkaufsliste eingeklappt | |
 | Was ist neu | Die Änderungen jeder Version für die Familie, neueste oben; nach einem Update weist die Seite einmal darauf hin, ist eine neue Version auf dem Server, bietet sie „Neu laden“ an | `changelog.md`, `/neu`, `update.js` |
 | Nachtrag | Gekochte Mahlzeit, die nicht vom Planer kommt: „stattdessen“ ersetzt das geplante Gericht des Tages, an Tagen ohne Plan kommt sie dazu; zählt für Cooldown, Rückblick, Bewertung und Rückmeldung; auch als Freitext ohne Paprika-Rezept (dann nur Rückblick); Kalender und Home Assistant zeigen das tatsächlich Gekochte | `Cooked`, `with_cooked`, `cooked` |
+| Gab's nicht | Das geplante Gericht wurde nicht gekocht und nichts trat an seine Stelle: ein Nachtrag ohne Rezept und Namen. Der Tag gilt als frei, das Gericht zählt nicht (Cooldown, Rückblick), sein Reste-Tag wird neu geplant; „Doch gekocht“ nimmt es zurück. Geht nicht für schon Bewertetes | `set_not_cooked`, `Cooked.nothing` |
+| Nicht bestätigt | Gericht im Rückblick ohne Bewertung und Nachtrag; in freigegebenen Wochen zählt es trotzdem als gekocht | `review_view` |
 | Rückmeldung | Nach einem Neu-Rezept: `ok` (in die Rotation) oder `nein` (nie wieder) | `Feedback` |
 | Bewertung | Nach jedem Essen: gut / mittel / schlecht (auf der Seite „Gut“, „Ging so“, „Kam nicht an“), eine pro Mahlzeit und Person oder ohne Namen; mehrere ergeben zusammen ein Urteil (Durchschnitt, uneinig = „Ging so“); steuert die Gewichtung; „gut“ als allererste Bewertung macht ein Rezept Kinder-OK (auch in Paprika; ein Neu-Rezept kommt wie bisher in die Rotation), zurücknehmbar in der Meldung oder über den Kinder-OK-Schalter der Rezepte. Sind Kinder eingetragen, zählt dafür nur ein „gut“ eines Kindes oder ohne Namen; Home Assistant fragt nach dem Mittagessen „Wie war's?“ mit Knöpfen | `ratings`, `rate`, `rating_tick` |
 | Freier Tag | Kein Mittagessen (Urlaub, Feiertag, Kita, „Essen noch da“ …); Feiertage automatisch, „Doch kochen“ überstimmt; nicht zu verwechseln mit dem Reste-Tag eines Gerichts | `skipdays`, `holidays.py` |
@@ -81,6 +83,8 @@ Commit-Nachrichten; die Spalte „Code“ nennt, wo sie im Code heißen.
     Die Portionen des Gerichts davor bleiben, wie sie sind; mehr stellt die Familie selbst ein.
 14. Gekocht ist, was in einem freigegebenen Plan steht (ohne Reste-Tage) oder nachgetragen wurde;
     ein Nachtrag ersetzt das geplante Gericht seines Tages (Cooldown, Rückblick, Kalender).
+    Bestätigen muss es niemand: Eine Bewertung bestätigt, „Gab's nicht“ nimmt das Gericht heraus. In
+    einem Entwurf zählt nur, was bewertet oder nachgetragen ist; Bewertetes bleibt beim Neu-Planen stehen.
 15. Eine freigegebene Woche wird nicht neu gewürfelt (weder ganz noch ein Tag); ändern lässt sie
     sich nur gezielt: Verschieben, Rezept wählen, Thema, Reste, freier Tag, Nachtrag.
 16. Saison: Rezepte mit Saisonzutat kommen 1,5-mal so wahrscheinlich; mit einer klaren Saisonzutat

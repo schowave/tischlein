@@ -1071,7 +1071,8 @@ class Tischlein:
         return sent
 
     def rating_tick(self, now: datetime | None = None) -> bool:
-        """„Wie war's?“ once after lunch, when today's dish has no rating yet. Home Assistant shows
+        """„Wie war's?“ once after lunch, when today's dish has no rating yet; in a draft too, where the
+        answer is what makes the dish count as cooked. Home Assistant shows
         the answers as buttons and sends the chosen one to /api/bewertung."""
         now = now or datetime.now()
         if not (self.webhook_url and self.config.rating_time) or f"{now:%H:%M}" < self.config.rating_time:
@@ -1082,8 +1083,7 @@ class Tischlein:
             return False
         plan = self.eaten_plan(week_start_of(today))
         meal = next((m for m in plan.meals if m.day == today), None) if plan else None
-        nothing = meal is None or not meal.recipe_uid or meal.skipped or meal.leftovers
-        if nothing or (plan.status != "freigegeben" and not meal.logged):
+        if meal is None or not meal.recipe_uid or meal.skipped or meal.leftovers:
             return False  # a Nachtrag later today may still be asked about
         if any(r["uid"] == meal.recipe_uid and r["day"] == today for r in self.store.ratings()):
             return not self._settle(key, today.isoformat())
@@ -1565,12 +1565,17 @@ class Tischlein:
                 out.setdefault((r["uid"], r["day"]), []).append(r)
         return out
 
-    def rate_day(self, day: date, verdict: str, person: str = "") -> str:
-        """Rate what was eaten on `day` (the answer to „Wie war's?“). Returns the dish's name."""
+    def dish_on(self, day: date) -> Meal:
+        """The dish cooked on `day`, as eaten: what „Wie war's?“ is about."""
         plan = self.eaten_plan(week_start_of(day))
         meal = next((m for m in plan.meals if m.day == day), None) if plan else None
         if meal is None or not meal.recipe_uid or meal.skipped or meal.leftovers:
             raise KeyError(f"Am {day:%d.%m.} gibt es kein Gericht zum Bewerten.")
+        return meal
+
+    def rate_day(self, day: date, verdict: str, person: str = "") -> str:
+        """Rate what was eaten on `day` (the answer to „Wie war's?“). Returns the dish's name."""
+        meal = self.dish_on(day)
         self.rate(meal.recipe_uid, day, verdict, person)
         return meal.name
 
@@ -1829,7 +1834,8 @@ class Tischlein:
         old = self.store.plan(week_start)
         if old and old.status == "freigegeben":
             raise ValueError("Die Woche ist freigegeben. Zum neu Planen erst „Wieder bearbeiten“.")
-        keep = {m.day: m for m in old.meals if m.chosen} if old else {}
+        rated = {(r["uid"], r["day"]) for r in self.store.ratings()}  # eaten, so it is not up for a new roll
+        keep = {m.day: m for m in (old.meals if old else []) if m.chosen or (m.recipe_uid, m.day) in rated}
         for m in old.meals if old else []:
             if m.leftovers and any(k.recipe_uid == m.recipe_uid for k in keep.values()):
                 keep[m.day] = m
@@ -2345,10 +2351,27 @@ class Tischlein:
             if again:
                 note["label"] += f", {self._wd(again.day)} jetzt {again.name}"
 
+    def set_not_cooked(self, day: date, person: str = "", today: date | None = None) -> str:
+        """„Gab's nicht“: the dish of `day` was not cooked, and nothing took its place. It no longer
+        counts (cooldown, Rückblick). Returns the dish's name; remove_cooked takes it back."""
+        today = today or date.today()
+        if day > today:
+            raise ValueError("„Gab’s nicht“ geht für heute und vergangene Tage.")
+        meal = self.dish_on(day)
+        if any(r["uid"] == meal.recipe_uid and r["day"] == day for r in self.store.ratings()):
+            raise ValueError(f"{meal.name} ist für diesen Tag schon bewertet, also gab es das.")
+        with self._undoable(week_start_of(day)) as note:
+            again = self._record_cooked(day, None, "", person, today)
+            note["label"] = f"{self._wd(day)}: {meal.name} gab es nicht"
+            if again:
+                note["label"] += f", {self._wd(again.day)} jetzt {again.name}"
+        return meal.name
+
     def remove_cooked(self, day: date) -> None:
         with self._undoable(week_start_of(day)) as note:
+            was = self.store.cooked(day, day).get(day)
             self._remove_cooked(day)
-            note["label"] = "Nachtrag entfernt"
+            note["label"] = f"{self._wd(day)}: doch gekocht" if was and was.nothing else "Nachtrag entfernt"
 
     # Moving, picking, themes, leftovers -------------------------------------------
 
@@ -2564,9 +2587,7 @@ class Tischlein:
         self, day: date, recipe_uid: str | None = None, name: str = "", person: str = "", today: date | None = None
     ) -> Meal | None:
         """Nachtrag: what was cooked on `day`, planned or not. A recipe from Paprika counts like any
-        cooked meal (cooldown, rating); free text only shows in the review. The planned dish was not
-        cooked then, so there are no leftovers of it: its Reste-Tag, unless it is over, is planned like
-        any other day and returned."""
+        cooked meal (cooldown, rating); free text only shows in the review."""
         today = today or date.today()
         if day > today:
             raise ValueError("Nachtragen geht für heute und vergangene Tage.")
@@ -2578,8 +2599,13 @@ class Tischlein:
         name = name.strip()
         if not name:
             raise ValueError("Was gab es? Ein Rezept wählen oder einen Namen eintragen.")
+        return self._record_cooked(day, recipe_uid or None, name[:120], person, today)
+
+    def _record_cooked(self, day: date, recipe_uid: str | None, name: str, person: str, today: date) -> Meal | None:
+        """Store the Nachtrag. The planned dish was not cooked then, so there are no leftovers of it: its
+        Reste-Tag, unless it is over, is planned like any other day and returned."""
         with self._watch(week_start_of(day)):
-            self.store.set_cooked(day, recipe_uid or None, name[:120], person)
+            self.store.set_cooked(day, recipe_uid, name, person)
             plan = self.store.plan(week_start_of(day))
             planned = next((m for m in plan.meals if m.day == day), None) if plan else None
             rest = self.next_lunch(plan, day) if planned and not planned.leftovers else None

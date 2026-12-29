@@ -5,6 +5,15 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.18.0 · 29.12.2026
+
+## Neu
+- **Gab’s nicht:** Fiel ein geplantes Essen aus, tippt ihr neben den Bewertungen auf „Gab’s nicht“. Das Gericht zählt dann nicht als gekocht, und ein Reste-Tag danach wird neu geplant. „Doch gekocht“ nimmt es zurück.
+
+## Geändert
+- **Rückblick:** Gerichte ohne Bewertung tragen den Hinweis „nicht bestätigt“. Bestätigen müsst ihr nichts, in freigegebenen Wochen zählen sie weiter als gekocht.
+- **Nicht freigegebene Wochen:** Tischlein fragt auch dort „Wie war …?“. Was ihr bewertet oder nachtragt, zählt als gekocht und steht im Rückblick; Bewertetes bleibt beim Neuplanen stehen.
+
 # 0.17.0 · 29.12.2026
 
 ## Neu

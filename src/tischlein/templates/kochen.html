@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import rate_buttons %}
+{% from "_macros.html" import not_cooked_button, rate_buttons %}
 {% block title %}{{ v.meal.name }} · Kochen · Tischlein{% endblock %}
 {% block content %}
 <div class="cook">
@@ -48,7 +48,7 @@
   {% if v.can_rate %}
   <section class="panel cook-rate" aria-labelledby="rate-h">
     <h2 id="rate-h">Wie war's?</h2>
-    <div class="day-feedback">{{ rate_buttons(v.meal.recipe_uid, v.meal.day.isoformat(), {}) }}</div>
+    <div class="day-feedback">{{ rate_buttons(v.meal.recipe_uid, v.meal.day.isoformat(), {}) }}{{ not_cooked_button(v.meal.name, v.meal.day.isoformat(), {}) }}</div>
   </section>
   {% endif %}
 </div>

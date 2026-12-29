@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import thumb, rate_buttons %}
+{% from "_macros.html" import thumb, not_cooked_button, rate_buttons %}
 {% block title %}Woche · Tischlein{% endblock %}
 {% block sidefoot %}
 <div class="side-foot">
@@ -47,7 +47,10 @@
       {% for t in d.move_to %}{{ post('/tage/' ~ iso ~ '/verschieben', t.label[:2], {'nach': t.date.isoformat()}, aria=d.weekday ~ ' auf ' ~ t.label ~ ' verschieben') }}{% endfor %}
     </div>
     {% endif %}
-    {% if d.logged %}
+    {% if d.not_cooked %}
+    {{ post('/nachtrag/' ~ iso ~ '/entfernen', 'Doch gekocht') }}
+    <a class="chip" href="/nachtrag?tag={{ iso }}">Stattdessen gekocht …</a>
+    {% elif d.logged %}
     {{ post('/nachtrag/' ~ iso ~ '/entfernen', 'Nachtrag entfernen') }}
     {% elif d.can_log %}
     <a class="chip" href="/nachtrag?tag={{ iso }}">{{ 'Stattdessen gekocht …' if d.meal and d.meal.recipe_uid and not d.free else 'Gekocht …' }}</a>
@@ -191,7 +194,8 @@
       {% if d.can_rate and d.feedback != 'nein' and (d.people or not d.rating) %}
       <div class="day-feedback">
         {% if not d.rating %}<span>Wie war's?</span>
-        {{ rate_buttons(d.meal.recipe_uid, d.date.isoformat(), {'woche': v.which}) }}{% endif %}
+        {{ rate_buttons(d.meal.recipe_uid, d.date.isoformat(), {'woche': v.which}) }}
+        {{ not_cooked_button(d.meal.name, d.date.isoformat(), {'woche': v.which}) }}{% endif %}
         {% if d.people %}
         <details class="rate-each" id="einzeln-{{ d.date.isoformat() }}">
           <summary>Einzeln bewerten</summary>

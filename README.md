@@ -261,6 +261,7 @@ uv run tischlein serve [--port 8080]                    # Web-Oberfläche und AP
 | `POST` | `/api/vorbereitung` | `{"datum": "JJJJ-MM-TT", "aufgabe": "auftauen"}`: Vorbereitung erledigt (`"erledigt": false` nimmt es zurück) |
 | `GET` | `/api/plan?woche=aktuell\|naechste\|JJJJ-MM-TT` | Wochenplan als JSON, mit Nachträgen statt des Geplanten; je Tag auch frei, Reste, von Hand, Portionen, Bild, Link |
 | `POST` | `/api/bewertung` | `{"datum": "JJJJ-MM-TT", "urteil": "gut\|mittel\|schlecht\|nie"}`: bewertet, was an dem Tag gegessen wurde |
+| `POST` | `/api/nicht-gekocht` | `{"datum": "JJJJ-MM-TT"}`: „Gab's nicht“, das Gericht dieses Tages zählt nicht als gekocht |
 | `POST` | `/api/plaene/freigeben` | `{"woche": "JJJJ-MM-TT"}`: gibt den Entwurf dieser Woche frei |
 | `POST` | `/api/rezepte/{uid}/wunsch` | `{"an": true}`: auf die Wunschliste (oder gleich in den Entwurf der nächsten Woche) |
 | `POST` | `/api/vorschlaege/start`, `…/alle`, `GET …/status` | Vorschläge für Thema und Kochzeit holen, alle übernehmen, Fortschritt |

@@ -53,7 +53,7 @@
   freitags (`entwurf`) legt Tischlein den Entwurf der nächsten Woche an und meldet ihn mit `art: entwurf`
   und `woche`, sonntags (`freigabe`) erinnert es einmal mit derselben Art. `notify_tischlein` hängt an
   beide Knöpfe; `tischlein_antwort` schickt den Tap an `POST /api/bewertung` (`datum`, `urteil`:
-  gut, mittel, schlecht, nie) bzw. `POST /api/plaene/freigeben` (`woche`).
+  gut, mittel, schlecht, nie), „Gab's nicht“ an `POST /api/nicht-gekocht` (`datum`) bzw. `POST /api/plaene/freigeben` (`woche`).
   Gibt jemand eine Woche frei, kommt „<Name> hat die Woche ab 16.11. freigegeben: Mo …“ mit `art: freigabe`.
   Bringt ein Paprika-Abgleich neue Rezepte, holt Tischlein mit dem LLM Vorschläge für Thema und Kochzeit
   und meldet „3 Vorschläge für Thema oder Kochzeit unter Rezepte zu prüfen.“ mit `art: vorschlaege` und `anzahl`.

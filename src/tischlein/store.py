@@ -182,21 +182,27 @@ class Store:
         ).fetchall()
         return WeekPlan(week_start, row["status"], [self._meal(m) for m in meals])
 
-    @_locked
     def approved_plans(self) -> list[WeekPlan]:
-        rows = self.db.execute("SELECT week_start FROM plans WHERE status = 'freigegeben' ORDER BY week_start")
+        return [p for p in self.plans() if p.status == "freigegeben"]
+
+    @_locked
+    def plans(self) -> list[WeekPlan]:
+        rows = self.db.execute("SELECT week_start FROM plans ORDER BY week_start")
         return [p for (ws,) in rows.fetchall() if (p := self.plan(date.fromisoformat(ws)))]
 
     @_locked
     def last_cooked(self, before: date) -> dict[str, date]:
         """Most recent day each recipe was cooked before `before`: in an approved plan (not as leftovers,
-        not on a day with a Nachtrag, which replaces it) or as a Nachtrag."""
+        not on a day with a Nachtrag, which replaces it), as a Nachtrag, or rated (nobody rates what was
+        not on the table, so that counts in a draft too)."""
         rows = self.db.execute(
             "SELECT recipe_uid, MAX(day) FROM ("
             " SELECT m.recipe_uid, m.day FROM meals m JOIN plans p USING (week_start)"
             " WHERE p.status = 'freigegeben' AND m.recipe_uid IS NOT NULL AND m.leftovers = 0"
             " AND NOT EXISTS (SELECT 1 FROM cooked c WHERE c.day = m.day)"
             " UNION ALL SELECT recipe_uid, day FROM cooked WHERE recipe_uid IS NOT NULL"
+            " UNION ALL SELECT r.recipe_uid, r.day FROM ratings r"
+            " WHERE NOT EXISTS (SELECT 1 FROM cooked c WHERE c.day = r.day)"
             ") WHERE day < ? GROUP BY recipe_uid",
             (before.isoformat(),),
         ).fetchall()

@@ -157,10 +157,11 @@ def test_messages_are_tried_again_when_home_assistant_is_away(svc):
     assert svc.draft_tick(datetime(2026, 11, 20, 17, 2)) is False
 
 
-def test_wie_wars_not_for_drafts_free_days_and_leftovers(svc):
+def test_wie_wars_also_for_drafts_but_not_for_free_days_and_leftovers(svc):
     hook = Hook(svc)
     svc.generate(MONDAY)
-    assert svc.rating_tick(datetime(2026, 11, 16, 13, 5)) is False  # a draft was not cooked
+    assert svc.rating_tick(datetime(2026, 11, 16, 13, 5)) is True  # nobody approved it, eaten all the same
+    hook.sent.clear()
     svc.set_status(MONDAY, "freigegeben")
     svc.set_leftovers(DAY[1], True)
     svc.set_day_free(DAY[3], "Urlaub")

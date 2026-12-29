@@ -15,6 +15,11 @@
 {% endfor %}
 {%- endmacro %}
 
+{# „Gab's nicht“: next to rate_buttons, the other answer to „Wie war's?“ #}
+{% macro not_cooked_button(name, day, back) -%}
+<form data-stay class="inline" method="post" action="/nicht-gekocht"><input type="hidden" name="tag" value="{{ day }}">{% for k, x in back.items() %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}<button class="btn btn-sm btn-ghost" aria-label="{{ name }} gab es nicht">Gab’s nicht</button></form>
+{%- endmacro %}
+
 {% macro collect_form(which, label, cls="btn btn-primary", confirm=None) -%}
 <form class="inline" method="post" action="/einkauf/{{ which }}/erzeugen" x-data="{ busy: false }" @submit="{% if confirm %}if (!confirm('{{ confirm }}')) { $event.preventDefault(); return; } {% endif %}busy = true">
   <button class="{{ cls }}" :disabled="busy" x-text="busy ? 'Wird erstellt …' : '{{ label }}'">{{ label }}</button>

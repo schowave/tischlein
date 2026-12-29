@@ -41,11 +41,16 @@ class Meal:
 
 @dataclass(frozen=True)
 class Cooked:
-    """A Nachtrag: what was cooked on a day when it was not the plan. No recipe = free text."""
+    """A Nachtrag: what was cooked on a day when it was not the plan. No recipe = free text; no name
+    either = „Gab's nicht“, the planned dish was not cooked and nothing took its place."""
 
     day: date
     recipe_uid: str | None
     name: str
+
+    @property
+    def nothing(self) -> bool:
+        return not self.recipe_uid and not self.name
 
 
 @dataclass
@@ -57,13 +62,19 @@ class WeekPlan:
 
 def with_cooked(meals: list[Meal], cooked: Mapping[date, Cooked], days: tuple[date, date] | None = None) -> list[Meal]:
     """What was actually eaten: a Nachtrag replaces the meal of its day ("stattdessen"); on a day
-    without a meal it is added. `days` (first, last) limits the added ones to a week."""
+    without a meal it is added. „Gab's nicht“ turns the day into one without lunch.
+    `days` (first, last) limits the added ones to a week."""
     out, seen = [], set()
     for m in meals:
         c = cooked.get(m.day)
         seen.add(m.day)
         if c is None:
             out.append(m)
+            continue
+        if c.nothing:
+            why = f"Nicht gekocht, geplant war {m.name}" if m.name and not m.skipped else m.reason
+            nobody = replace(m, recipe_uid=None, name="Kein Mittagessen", is_new=False, chosen=False, leftovers=False)
+            out.append(replace(nobody, reason=why, skipped=True, logged=True))
             continue
         why = f"Stattdessen gekocht, geplant war {m.name}" if m.recipe_uid and not m.skipped else "Nachgetragen"
         out.append(
@@ -80,6 +91,6 @@ def with_cooked(meals: list[Meal], cooked: Mapping[date, Cooked], days: tuple[da
             )
         )
     for d, c in cooked.items():
-        if d not in seen and (days is None or days[0] <= d <= days[1]):
+        if d not in seen and not c.nothing and (days is None or days[0] <= d <= days[1]):
             out.append(Meal(d, c.recipe_uid, c.name, "", reason="Nachgetragen", logged=True))
     return sorted(out, key=lambda m: m.day)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import changelog, season, shopping, webrecipe
 from .config import WEEKDAY_NAMES, WEEKDAYS
-from .models import Recipe, WeekPlan, with_cooked
+from .models import Meal, Recipe, WeekPlan, with_cooked
 from .planner import is_lunch, week_start_of
 from .service import Tischlein
 
@@ -238,6 +238,7 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
                 "use_note": notes.get(d, ""),
                 "allergy": svc.allergies_in(meal.recipe_uid) if meal and not meal.skipped else "",
                 "logged": bool(meal and meal.logged),
+                "not_cooked": bool(meal and meal.logged and meal.skipped),
                 "leftovers": bool(meal and meal.leftovers),
                 "can_move": movable,
                 "move_to": [
@@ -632,24 +633,34 @@ def ideas_view(svc: Tischlein, query: str = "", today: date | None = None, sourc
 
 
 def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
-    """What was cooked in the last `weeks` approved weeks, and what to cook again."""
+    """What was cooked in the last `weeks` weeks, and what to cook again. An approved week counts as
+    cooked unless the family said otherwise; of a draft only what they rated or added (Nachtrag)."""
     since = today - timedelta(weeks=weeks)
     recipes = {r.uid: r for r in svc.store.recipes()}
     feedback = svc.store.feedback()
-    plans = [svc.eaten(p) for p in svc.store.approved_plans() if since <= p.week_start <= today]
-    approved = {p.week_start for p in plans}
-    for d in svc.store.cooked(since, today):  # Nachträge in weeks without an approved plan
+    verdict_of = {key: svc.verdict(v) for key, v in svc.votes(since, today).items()}
+    plans = [svc.eaten(p) for p in svc.store.plans() if since <= p.week_start <= today]
+    for p in plans:
+        if p.status != "freigegeben":
+            p.meals = [m for m in p.meals if m.day <= today]  # the rest of a draft is still open
+    known = {p.week_start for p in plans}
+    for d, c in svc.store.cooked(since, today).items():  # Nachträge in weeks without a plan
         ws = week_start_of(d)
-        if ws not in approved:
-            approved.add(ws)
+        if ws not in known and not c.nothing:
+            known.add(ws)
             plans.append(WeekPlan(ws, "freigegeben", with_cooked([], svc.store.cooked(ws, ws + timedelta(days=6)))))
-    meals = [
-        m
+
+    def confirmed(m: Meal) -> bool:
+        return m.logged or (m.recipe_uid, m.day) in verdict_of
+
+    dishes = [
+        (p, m)
         for p in plans
         for m in p.meals
         if (m.recipe_uid or m.logged) and not m.skipped and not m.leftovers and m.day <= today
     ]
-    verdict_of = {key: svc.verdict(v) for key, v in svc.votes(since, today).items()}
+    meals = [m for p, m in dishes if p.status == "freigegeben" or confirmed(m)]
+    unconfirmed = [m for _, m in dishes if not confirmed(m)]
 
     themes: dict[str, int] = {}
     for m in meals:
@@ -675,11 +686,12 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
 
     weeks_out = []
     for p in sorted(plans, key=lambda p: p.week_start, reverse=True):
-        if not any(m in meals for m in p.meals):
+        if not any(m in meals or m in unconfirmed for m in p.meals):
             continue  # nothing cooked that week (all free, or still ahead): nothing to look back on
         weeks_out.append(
             {
                 "range": week_span(p.week_start, p),
+                "draft": p.status != "freigegeben",
                 "meals": [
                     {
                         "day": WEEKDAY_NAMES[m.day.weekday()][:2],
@@ -693,7 +705,9 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
                         "verdict": verdict_of.get((m.recipe_uid, m.day)),
                         "uid": m.recipe_uid,
                         "date": m.day.isoformat(),
-                        "can_rate": m in meals
+                        "unconfirmed": m in unconfirmed,
+                        "not_cooked": m.logged and m.skipped,
+                        "can_rate": (m in meals or m in unconfirmed)
                         and bool(m.recipe_uid)
                         and (m.recipe_uid, m.day) not in verdict_of
                         and feedback.get(m.recipe_uid) != "nein",
@@ -706,6 +720,7 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
         "weeks": weeks,
         "photos": svc_photos(svc),
         "cooked": len(meals),
+        "unconfirmed": sum(1 for m in unconfirmed if m in meals),
         "distinct": len({m.recipe_uid or m.name.casefold() for m in meals}),
         "kid_share": round(
             100 * sum(1 for m in meals if is_kid_ok(svc, recipes.get(m.recipe_uid), feedback)) / len(meals)
