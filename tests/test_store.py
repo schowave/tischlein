@@ -79,7 +79,7 @@ def test_old_database_gets_new_columns(tmp_path):
     assert plan.meals[0].name == "Bowl" and plan.meals[0].skipped is False
 
 
-def test_skipdays_ratings_shopping_ideas_roundtrip():
+def test_skipdays_ratings_shopping_roundtrip():
     s = Store(":memory:")
     s.set_skipday(MONDAY, "Urlaub")
     assert s.skipdays(MONDAY, MONDAY) == {MONDAY: "Urlaub"}
@@ -88,7 +88,8 @@ def test_skipdays_ratings_shopping_ideas_roundtrip():
 
     s.set_rating("a", MONDAY, "gut", "David")
     s.set_rating("a", MONDAY, "mittel", "Julia")
-    assert s.ratings() == [{"uid": "a", "day": MONDAY, "verdict": "mittel", "person": "Julia"}]
+    s.set_rating("a", MONDAY, "schlecht", "Julia")  # the same person changes their mind, the other's stays
+    assert [(r["person"], r["verdict"]) for r in s.ratings()] == [("David", "gut"), ("Julia", "schlecht")]
 
     s.replace_generated_shopping(MONDAY, [{"name": "Lachs", "amount": "600 g", "group": "Fisch"}])
     manual = s.add_shopping_item(MONDAY, "Kaffee")
@@ -96,11 +97,6 @@ def test_skipdays_ratings_shopping_ideas_roundtrip():
     s.replace_generated_shopping(MONDAY, [{"name": "Hähnchen", "amount": "400 g", "group": "Fleisch"}])
     items = s.shopping(MONDAY)
     assert [(i["name"], i["manual"], i["done"]) for i in items] == [("Hähnchen", False, False), ("Kaffee", True, True)]
-
-    s.add_ideas([{"name": "Fischcurry"}])
-    idea = s.ideas()[0]
-    s.set_idea_status(idea["id"], "uebernommen", "UID1")
-    assert s.idea(idea["id"])["paprika_uid"] == "UID1" and s.ideas() == []
 
 
 def test_fresh_database_is_at_alembic_head(tmp_path):
@@ -146,3 +142,40 @@ def test_open_bring_items_count_as_handed_over_after_the_upgrade(tmp_path):
     assert s.bring_sent(MONDAY) == {"Milch": "1 l"}  # open in Bring; ticked off there or never sent: not
     assert s.meta("bring_gone:2026-11-16") is None
     assert [i["name"] for i in s.shopping(MONDAY)] == ["Milch", "Brot", "Tee"]
+
+
+def test_people_become_family_and_ratings_stay_after_the_upgrade(tmp_path):
+    import sqlite3
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine
+
+    db = tmp_path / "alt.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", "src/tischlein/migrations")
+
+    def migrate(step, to):
+        with create_engine(f"sqlite:///{db}").begin() as conn:
+            cfg.attributes["connection"] = conn
+            step(cfg, to)
+
+    migrate(command.upgrade, "0009")
+    con = sqlite3.connect(db)
+    with con:
+        con.execute("INSERT INTO meta VALUES ('personen', '{\"a@example.com\": \"Anna\"}')")
+        con.execute(
+            "INSERT INTO ratings (recipe_uid, day, verdict, person, at) VALUES ('a', '2026-11-16', 'gut', 'Anna', 'x')"
+        )
+    con.close()
+    s = Store(db)
+    assert [(m["name"], m["email"], m["child"]) for m in s.family()] == [("Anna", "a@example.com", False)]
+    assert s.meta("personen") is None
+    s.set_rating("a", MONDAY, "mittel", "Ben")
+    assert sorted(r["person"] for r in s.ratings()) == ["Anna", "Ben"]
+    s.db.close()
+
+    migrate(command.downgrade, "0009")
+    con = sqlite3.connect(db)
+    assert con.execute("SELECT value FROM meta WHERE key = 'personen'").fetchone()[0] == '{"a@example.com": "Anna"}'
+    assert con.execute("SELECT count(*) FROM ratings").fetchone()[0] == 1  # one per meal again

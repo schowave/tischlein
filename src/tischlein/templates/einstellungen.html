@@ -7,15 +7,130 @@
     <p>{% if v.account.verbunden %}Paprika verbunden als {{ v.account.email }}{% else %}Paprika ist noch nicht verbunden{% endif %} · Kalender „{{ v.cal.name }}“ um {{ v.cal.uhrzeit }} Uhr</p>
   </div>
   {% if ok %}
-  <p class="saved" role="status">{{ {'paprika': 'Paprika verbunden. Die Rezepte werden im Hintergrund abgeglichen.', 'getrennt': 'Paprika getrennt.', 'kalender': 'Kalender gespeichert.', 'link': 'Neuer Kalender-Link erstellt. Bitte auf dem iPhone neu abonnieren.', 'llm': 'LLM verbunden und gespeichert.', 'llm-weg': 'LLM-Zugang entfernt.', 'personen': 'Namen gespeichert.', 'abneigungen': 'Abneigungen gespeichert. Sie gelten ab der nächsten Planung.', 'bring': 'Bring-Liste gespeichert.'}.get(ok, 'Gespeichert.') }}</p>
+  <p class="saved" role="status">{{ {'paprika': 'Paprika verbunden. Die Rezepte werden im Hintergrund abgeglichen.', 'getrennt': 'Paprika getrennt.', 'kalender': 'Kalender gespeichert.', 'link': 'Neuer Kalender-Link erstellt. Bitte auf allen Geräten neu abonnieren.', 'llm': 'LLM verbunden und gespeichert.', 'llm-weg': 'LLM-Zugang entfernt.', 'familie': 'Familie gespeichert.', 'wochenschema': 'Wochenschema gespeichert. Es gilt ab der nächsten Planung.', 'wochenschema-zurueck': 'Es gilt wieder das Wochenschema aus tischlein.toml.', 'paprika-plan': 'Gespeichert.', 'abneigungen': 'Abneigungen gespeichert. Sie gelten ab der nächsten Planung.', 'bring': 'Bring-Liste gespeichert.'}.get(ok, 'Gespeichert.') }}</p>
   {% endif %}
 </section>
 
+{% set setup_open = not v.account.verbunden or paprika_error is defined or llm_error is defined or schedule_error is defined or ok in ['paprika', 'getrennt', 'llm', 'llm-weg', 'bring', 'wochenschema', 'wochenschema-zurueck', 'paprika-plan'] %}
 <div class="settings">
+  <h2 class="settings-h">Für alle</h2>
+  <section class="setting" id="kalender" aria-labelledby="cal-h">
+    <div class="setting-label">
+      <h2 id="cal-h">Kalender-Abo</h2>
+      <p>Ein Kalender-Abo zeigt freigegebene Wochen als Termine und aktualisiert sich von selbst. Beim Abonnieren fragt das iPhone, in welchem Konto der Kalender liegen soll, zum Beispiel iCloud, damit er auf allen Geräten erscheint.</p>
+    </div>
+    <div class="panel setting-panel">
+      <div class="cal-subscribe">
+        <a class="btn btn-primary" href="{{ v.webcal_url }}">Auf diesem Gerät abonnieren</a>
+        <button class="btn" type="button" data-copy="{{ v.https_url }}">Link kopieren</button>
+      </div>
+      <label class="lbl" for="cal-url">Abo-Link für andere Geräte und Home Assistant</label>
+      <input class="input mono-ish" id="cal-url" type="text" readonly value="{{ v.https_url }}" onclick="this.select()">
+      <p class="hint">Der Link enthält einen geheimen Schlüssel und funktioniert ohne Anmeldung. Gib ihn nur in der Familie weiter.</p>
+
+      <form method="post" action="/einstellungen/kalender" class="form cal-form">
+        <div class="form-grid">
+          <div class="span-all">
+            <label class="lbl" for="cal-name">Name des Kalenders</label>
+            <input class="input" id="cal-name" name="name" maxlength="60" value="{{ v.cal.name }}" data-preview="name">
+          </div>
+          <div>
+            <label class="lbl" for="cal-time">Mittagessen um</label>
+            <input class="input" id="cal-time" name="uhrzeit" type="time" value="{{ v.cal.uhrzeit }}" required data-preview="time">
+          </div>
+          <div>
+            <label class="lbl" for="cal-min">Dauer in Minuten</label>
+            <input class="input" id="cal-min" name="minuten" type="number" min="10" max="240" step="5" value="{{ v.cal.minuten }}" required data-preview="minutes">
+          </div>
+        </div>
+        <label class="check-line"><input type="checkbox" name="vorbereitung" value="1" {% if v.cal.vorbereitung %}checked{% endif %}> <span>Vorbereitung als eigener Termin (auftauen, einweichen)</span></label>
+        <figure class="event-preview" aria-label="So erscheint der Termin">
+          <span class="ev-bar" aria-hidden="true"></span>
+          <div>
+            <strong id="pv-dish">{{ v.preview.dish }}</strong>
+            <span><span id="pv-day">{{ v.preview.day }}</span> · <span id="pv-time" class="num">{{ v.preview.time }}</span></span>
+            <span class="muted" id="pv-name">{{ v.cal.name }}</span>
+          </div>
+        </figure>
+        {% if calendar_error is defined %}<p class="error-line" role="alert">{{ calendar_error }}</p>{% endif %}
+        <div class="form-actions"><button class="btn btn-primary">Kalender speichern</button></div>
+      </form>
+      <div class="sub-actions">
+        <form class="inline" method="post" action="/einstellungen/kalender/neu" onsubmit="return confirm('Neuen Link erstellen? Bestehende Abos auf iPhone und Mac funktionieren danach nicht mehr und müssen neu abonniert werden.')"><button class="btn btn-ghost btn-sm danger">Neuen geheimen Link erstellen</button></form>
+      </div>
+    </div>
+  </section>
+
+  <section class="setting" id="familie" aria-labelledby="family-h">
+    <div class="setting-label">
+      <h2 id="family-h">Familie</h2>
+      <p>Wer sich anmeldet, steht von selbst hier; Kinder tragt ihr ein. Jede Person kann einzeln bewerten und eigene Abneigungen und Allergien haben. Sobald ein Kind eingetragen ist, macht nur noch sein „Gut“ oder eines ohne Namen ein Gericht zu Kinder-OK.</p>
+    </div>
+    <div class="panel setting-panel">
+      {% if family_error is defined %}<p class="error-line" role="alert">{{ family_error }}</p>{% endif %}
+      {% for m in v.family %}
+      <details class="member" {% if family_open is defined and family_open == m.id %}open{% endif %}>
+        <summary><strong>{{ m.shown }}</strong><span class="muted">{{ 'Kind' if m.child else 'Erwachsen' }}{% if m.allergies %} · Allergie: {{ m.allergies }}{% endif %}{% if m.dislikes %} · mag nicht: {{ m.dislikes }}{% endif %}</span></summary>
+        <form method="post" action="/einstellungen/familie/{{ m.id }}" class="form">
+          <label class="lbl" for="m-name-{{ m.id }}">Name</label>
+          <input class="input" id="m-name-{{ m.id }}" name="name" value="{{ m.name }}" maxlength="40" {% if m.email %}placeholder="{{ m.email }}"{% else %}required{% endif %}>
+          <label class="check-line"><input type="checkbox" name="kind" value="1" {% if m.child %}checked{% endif %}> <span>Kind</span></label>
+          <label class="lbl" for="m-dis-{{ m.id }}">Mag nicht</label>
+          <input class="input" id="m-dis-{{ m.id }}" name="abneigungen" value="{{ m.dislikes }}" placeholder="z. B. Pilze, Oliven" autocomplete="off">
+          <label class="lbl" for="m-all-{{ m.id }}">Allergien und Unverträglichkeiten</label>
+          <input class="input" id="m-all-{{ m.id }}" name="allergien" value="{{ m.allergies }}" placeholder="z. B. Erdnuss, Laktose" autocomplete="off">
+          <div class="form-actions"><button class="btn btn-primary">Speichern</button></div>
+        </form>
+        <div class="sub-actions"><form class="inline" method="post" action="/einstellungen/familie/{{ m.id }}/entfernen" onsubmit="return confirm('Aus der Familie entfernen? Auch Abneigungen und Allergien dieser Person gelten dann nicht mehr. Bewertungen bleiben.')"><button class="btn btn-ghost btn-sm danger">Entfernen</button></form></div>
+      </details>
+      {% endfor %}
+      {% if v.allergies %}
+      <p class="muted small">{{ v.allergic }} {{ 'Rezept' if v.allergic == 1 else 'Rezepte' }} mit einer der Allergien plant Tischlein nie von selbst. Es liest nur Namen und Zutaten aus Paprika, den Blick auf die Packung ersetzt das nicht.{% if v.unreadable %} {{ v.unreadable }} {{ 'Rezept hat' if v.unreadable == 1 else 'Rezepte haben' }} keine Zutaten und {{ 'lässt' if v.unreadable == 1 else 'lassen' }} sich nicht prüfen.{% endif %}</p>
+      {% endif %}
+      <form method="post" action="/einstellungen/familie" class="member-add">
+        <label class="lbl" for="m-new">Person hinzufügen</label>
+        <div class="field-row"><input class="input" id="m-new" name="name" placeholder="Name" maxlength="40" required autocomplete="off"><button class="btn">Hinzufügen</button></div>
+        <label class="check-line"><input type="checkbox" name="kind" value="1" checked> <span>Kind</span></label>
+      </form>
+    </div>
+  </section>
+
+  <section class="setting" id="abneigungen" aria-labelledby="dislike-h">
+    <div class="setting-label">
+      <h2 id="dislike-h">Was die Kinder nicht mögen</h2>
+      <p>Zutaten mit Komma getrennt. Gerichte, die eine davon enthalten, plant Tischlein nur, wenn zum Thema nichts anderes übrig ist.</p>
+    </div>
+    <div class="panel setting-panel">
+      <form method="post" action="/einstellungen/abneigungen" class="form">
+        <label class="lbl" for="dislikes">Zutaten</label>
+        <input class="input" id="dislikes" name="abneigungen" value="{{ v.dislikes }}" placeholder="z. B. Pilze, Oliven, Rosenkohl" autocomplete="off">
+        {% if v.all_dislikes %}<p class="hint">Betrifft {{ v.avoided }} {{ 'Rezept' if v.avoided == 1 else 'Rezepte' }} in eurer Sammlung{% if v.all_dislikes | join(', ') != v.dislikes %}, zusammen mit dem, was unter Familie steht{% endif %}.</p>{% endif %}
+        <div class="form-actions"><button class="btn btn-primary">Speichern</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="setting" id="version" aria-labelledby="version-h">
+    <div class="setting-label">
+      <h2 id="version-h">Hilfe und Version</h2>
+      <p>Neue Versionen spielt der Server von selbst ein. Ist eine da, bietet Tischlein unten an, die Seite neu zu laden.</p>
+    </div>
+    <div class="panel setting-panel">
+      <div class="state-row">
+        <span>Tischlein {{ version }}</span>
+        <a class="linkish" href="/hilfe">So funktioniert’s</a>
+        <a class="linkish" href="/neu">Was ist neu</a>
+      </div>
+    </div>
+  </section>
+
+  <details class="fold setup" id="einrichtung" {% if setup_open %}open{% endif %}>
+    <summary>Einrichtung <span class="muted">Paprika, Wochenschema, LLM, Bring</span></summary>
+    <div class="settings">
   <section class="setting" id="paprika" aria-labelledby="paprika-h">
     <div class="setting-label">
       <h2 id="paprika-h">Paprika-Konto</h2>
-      <p class="wide-only">Tischlein liest eure Rezepte aus der Paprika-Cloud und schreibt Kategorien wie Kinder-OK zurück. Die Zugangsdaten liegen nur in der Datenbank auf eurem Server.</p>
+      <p>Tischlein liest eure Rezepte aus der Paprika-Cloud und schreibt Kategorien wie Kinder-OK zurück. Die Zugangsdaten liegen nur in der Datenbank auf eurem Server.</p>
     </div>
     <div class="panel setting-panel">
       <div class="state-row">
@@ -73,56 +188,55 @@
     </div>
   </section>
 
-  <section class="setting" id="kalender" aria-labelledby="cal-h">
+  <section class="setting" id="wochenschema" aria-labelledby="schedule-h">
     <div class="setting-label">
-      <h2 id="cal-h">Kalender auf dem iPhone</h2>
-      <p class="wide-only">Ein Kalender-Abo zeigt freigegebene Wochen als Termine und aktualisiert sich von selbst. Beim Abonnieren fragt das iPhone, in welchem Konto der Kalender liegen soll, zum Beispiel iCloud, damit er auf allen Geräten erscheint.</p>
+      <h2 id="schedule-h">Wochenschema</h2>
+      <p>Welcher Tag welches Thema hat und wann Tischlein sich meldet. Ein Tag ohne Thema wird nicht geplant. Änderungen gelten ab der nächsten Planung; geplante Wochen behalten ihre Gerichte.</p>
     </div>
     <div class="panel setting-panel">
-      <div class="cal-subscribe">
-        <a class="btn btn-primary" href="{{ v.webcal_url }}">Auf diesem Gerät abonnieren</a>
-        <button class="btn" type="button" data-copy="{{ v.https_url }}">Link kopieren</button>
-      </div>
-      <label class="lbl" for="cal-url">Abo-Link für andere Geräte und Home Assistant</label>
-      <input class="input mono-ish" id="cal-url" type="text" readonly value="{{ v.https_url }}" onclick="this.select()">
-      <p class="hint">Der Link enthält einen geheimen Schlüssel und funktioniert ohne Anmeldung. Gib ihn nur in der Familie weiter.</p>
-
-      <form method="post" action="/einstellungen/kalender" class="form cal-form">
+      {% set w = v.schedule %}
+      {% if schedule_error is defined %}<p class="error-line" role="alert">{{ schedule_error }}</p>{% endif %}
+      {% if w.missing %}<p class="notice">In Paprika fehlt die Kategorie {{ w.missing | join(', ') }}. Ohne sie findet Tischlein dazu kein Gericht.</p>{% endif %}
+      <form method="post" action="/einstellungen/wochenschema" class="form">
+        <datalist id="theme-list">{% for c in w.categories %}<option value="{{ c }}"></option>{% endfor %}</datalist>
+        <fieldset class="plain schedule-days"><legend class="lbl">Themen (Kategorien aus Paprika)</legend>
+          {% for d in w.days %}
+          <label for="th-{{ d.key }}">{{ d.label }}</label><input class="input" id="th-{{ d.key }}" name="thema_{{ d.key }}" value="{{ d.theme }}" list="theme-list" placeholder="kein Mittagessen geplant" autocomplete="off">
+          {% endfor %}
+        </fieldset>
+        <label class="lbl" for="sch-extra">Weitere Themen ohne eigenen Tag</label>
+        <input class="input" id="sch-extra" name="weitere_themen" value="{{ w.extra }}" autocomplete="off">
         <div class="form-grid">
-          <div class="span-all">
-            <label class="lbl" for="cal-name">Name des Kalenders</label>
-            <input class="input" id="cal-name" name="name" maxlength="60" value="{{ v.cal.name }}" data-preview="name">
-          </div>
-          <div>
-            <label class="lbl" for="cal-time">Mittagessen um</label>
-            <input class="input" id="cal-time" name="uhrzeit" type="time" value="{{ v.cal.uhrzeit }}" required data-preview="time">
-          </div>
-          <div>
-            <label class="lbl" for="cal-min">Dauer in Minuten</label>
-            <input class="input" id="cal-min" name="minuten" type="number" min="10" max="240" step="5" value="{{ v.cal.minuten }}" required data-preview="minutes">
-          </div>
+          <div><label class="lbl" for="sch-new">Tag für etwas Neues</label>
+          <select class="input" id="sch-new" name="neu_slot"><option value="">nie</option>{% for d in w.days %}<option value="{{ d.key }}" {% if d.n == w.new_slot %}selected{% endif %}>{{ d.label }}</option>{% endfor %}</select></div>
+          <div><label class="lbl" for="sch-cool">Wochen bis zur Wiederholung</label>
+          <input class="input" id="sch-cool" name="cooldown" type="number" min="0" max="12" required value="{{ w.cooldown }}"></div>
+          <div><label class="lbl" for="sch-port">Portionen pro Gericht</label>
+          <input class="input" id="sch-port" name="portionen" type="number" min="1" max="30" required value="{{ w.portions }}"></div>
         </div>
-        <figure class="event-preview" aria-label="So erscheint der Termin">
-          <span class="ev-bar" aria-hidden="true"></span>
-          <div>
-            <strong id="pv-dish">{{ v.preview.dish }}</strong>
-            <span><span id="pv-day">{{ v.preview.day }}</span> · <span id="pv-time" class="num">{{ v.preview.time }}</span></span>
-            <span class="muted" id="pv-name">{{ v.cal.name }}</span>
-          </div>
-        </figure>
-        {% if calendar_error is defined %}<p class="error-line" role="alert">{{ calendar_error }}</p>{% endif %}
-        <div class="form-actions"><button class="btn btn-primary">Kalender speichern</button></div>
+        <label class="lbl" for="sch-pantry">Vorräte, die nicht auf die Einkaufsliste kommen</label>
+        <textarea class="input" id="sch-pantry" name="vorrat" rows="3">{{ w.pantry }}</textarea>
+        <fieldset class="plain"><legend class="lbl">Meldungen über Home Assistant (leer schaltet ab)</legend>
+        <div class="form-grid">
+          {% for key, label, value in [('uhrzeit', 'Am Vorabend: morgen gibt’s …', w.reminder), ('morgens', 'Morgens: heute vorbereiten', w.morning), ('bewertung', 'Nach dem Essen: Wie war’s?', w.rating)] %}
+          <div><label class="lbl" for="sch-{{ key }}">{{ label }}</label><input class="input" id="sch-{{ key }}" name="{{ key }}" type="time" value="{{ value }}"></div>
+          {% endfor %}
+          {% for key, label, value in [('entwurf', 'Entwurf für nächste Woche', w.draft), ('freigabe', 'Ans Freigeben erinnern', w.approve)] %}
+          <div><label class="lbl" for="sch-{{ key }}">{{ label }}</label><div class="field-row"><select class="input" name="{{ key }}_tag" aria-label="{{ label }}: Tag"><option value="">nie</option>{% for d in w.days %}<option value="{{ d.key }}" {% if d.n == value.day %}selected{% endif %}>{{ d.label }}</option>{% endfor %}</select><input class="input" id="sch-{{ key }}" name="{{ key }}" type="time" value="{{ value.clock }}"></div></div>
+          {% endfor %}
+        </div></fieldset>
+        <div class="form-actions"><button class="btn btn-primary">Wochenschema speichern</button></div>
       </form>
-      <div class="sub-actions">
-        <form class="inline" method="post" action="/einstellungen/kalender/neu" onsubmit="return confirm('Neuen Link erstellen? Bestehende Abos auf iPhone und Mac funktionieren danach nicht mehr und müssen neu abonniert werden.')"><button class="btn btn-ghost btn-sm danger">Neuen geheimen Link erstellen</button></form>
-      </div>
+      {% if w.changed %}
+      <div class="sub-actions"><form class="inline" method="post" action="/einstellungen/wochenschema/zurueck" onsubmit="return confirm('Das Wochenschema aus tischlein.toml wieder verwenden? Was hier geändert wurde, geht verloren.')"><button class="btn btn-ghost btn-sm">Zurück zu tischlein.toml</button></form></div>
+      {% endif %}
     </div>
   </section>
 
   <section class="setting" id="llm" aria-labelledby="llm-h">
     <div class="setting-label">
       <h2 id="llm-h">LLM</h2>
-      <p class="wide-only">Mit einem Sprachmodell fasst Tischlein die Einkaufsliste zusammen und schlägt neue Gerichte vor. Jeder Dienst mit OpenAI-kompatibler Schnittstelle passt, zum Beispiel ein LiteLLM-Proxy. Gesendet werden nur Rezeptnamen, Zutaten und eure Vorlieben.</p>
+      <p>Mit einem Sprachmodell fasst Tischlein die Einkaufsliste zusammen, schlägt fehlende Themen und Kochzeiten vor und liest Rezepte von Seiten ohne Rezeptdaten. Jeder Dienst mit OpenAI-kompatibler Schnittstelle passt, zum Beispiel ein LiteLLM-Proxy. Gesendet werden nur Rezepttexte und Zutaten, nichts über euch.</p>
     </div>
     <div class="panel setting-panel">
       <div class="state-row">
@@ -155,7 +269,7 @@
   <section class="setting" id="bring" aria-labelledby="bring-h">
     <div class="setting-label">
       <h2 id="bring-h">Bring</h2>
-      <p class="wide-only">In diese Bring-Liste übergibt Tischlein die Einkaufsliste über Home Assistant, auf Knopfdruck in der Einkaufsliste. Home Assistant meldet seine Listen jede Stunde.</p>
+      <p>In diese Bring-Liste übergibt Tischlein die Einkaufsliste über Home Assistant, auf Knopfdruck in der Einkaufsliste. Home Assistant meldet seine Listen jede Stunde.</p>
     </div>
     <div class="panel setting-panel">
       {% if v.bring_lists %}
@@ -174,57 +288,34 @@
     </div>
   </section>
 
-  <section class="setting" id="abneigungen" aria-labelledby="dislike-h">
+  <section class="setting" id="paprika-plan" aria-labelledby="pplan-h">
     <div class="setting-label">
-      <h2 id="dislike-h">Was die Kinder nicht mögen</h2>
-      <p>Zutaten mit Komma getrennt.<span class="wide-only"> Gerichte, die eine davon enthalten, plant Tischlein nur, wenn zum Thema nichts anderes übrig ist; neue Ideen vermeiden sie ganz.</span></p>
+      <h2 id="pplan-h">Paprika-Wochenplan</h2>
+      <p>Ein Versuch: Freigegebene Wochen lassen sich auf Knopfdruck in den Wochenplan von Paprika schreiben. Paprika beschreibt diesen Weg nicht öffentlich, und mit einem echten Konto ist er noch nicht erprobt. Prüft nach dem ersten Mal in Paprika, ob die Gerichte beim Mittagessen stehen.</p>
     </div>
     <div class="panel setting-panel">
-      <form method="post" action="/einstellungen/abneigungen" class="form">
-        <label class="lbl" for="dislikes">Zutaten</label>
-        <input class="input" id="dislikes" name="abneigungen" value="{{ v.dislikes }}" placeholder="z. B. Pilze, Oliven, Rosenkohl" autocomplete="off">
-        {% if v.dislikes %}<p class="hint">Betrifft {{ v.avoided }} {{ 'Rezept' if v.avoided == 1 else 'Rezepte' }} in eurer Sammlung.</p>{% endif %}
-        <div class="form-actions"><button class="btn btn-primary">Speichern</button></div>
+      <form method="post" action="/einstellungen/paprika-plan" class="form">
+        <label class="check-line"><input type="checkbox" name="an" value="1" {% if v.paprika_plan %}checked{% endif %} {% if not v.account.verbunden %}disabled{% endif %}> <span>Knopf „In den Paprika-Plan“ in der Woche zeigen</span></label>
+        {% if not v.account.verbunden %}<p class="muted small">Dafür muss Paprika verbunden sein.</p>{% endif %}
+        <div class="form-actions"><button class="btn btn-primary" {% if not v.account.verbunden %}disabled{% endif %}>Speichern</button></div>
       </form>
     </div>
   </section>
 
-  <section class="setting" id="personen" aria-labelledby="people-h">
-    <div class="setting-label">
-      <h2 id="people-h">Personen</h2>
-      <p class="wide-only">Wer sich über Cloudflare anmeldet, taucht hier auf. Mit einem Namen zeigt Tischlein „Angemeldet als …“ und merkt sich, wer bewertet oder abgehakt hat.</p>
     </div>
-    <div class="panel setting-panel">
-      {% if v.people %}
-      <form method="post" action="/einstellungen/personen" class="form people-form">
-        {% for email, name in v.people.items() %}
-        <label class="lbl" for="p-{{ loop.index }}">{{ email }}</label>
-        <input class="input" id="p-{{ loop.index }}" name="name:{{ email }}" value="{{ name }}" placeholder="Name">
-        {% endfor %}
-        <div class="form-actions"><button class="btn btn-primary">Namen speichern</button></div>
-      </form>
-      {% else %}
-      <div class="empty-frame">Noch niemand angemeldet.<span class="wide-only"> Sobald ihr Tischlein über <code>tischlein.schowalter.co</code> öffnet, erscheinen eure Adressen hier. Im Heimnetz ohne Cloudflare ist niemand angemeldet.</span></div>
-      {% endif %}
-    </div>
-  </section>
-
-  <section class="setting" id="version" aria-labelledby="version-h">
-    <div class="setting-label">
-      <h2 id="version-h">Version</h2>
-      <p class="wide-only">Neue Versionen spielt der Server von selbst ein. Ist eine da, bietet Tischlein unten an, die Seite neu zu laden.</p>
-    </div>
-    <div class="panel setting-panel">
-      <div class="state-row">
-        <span>Tischlein {{ version }}</span>
-        <a class="linkish" href="/neu">Was ist neu</a>
-      </div>
-    </div>
-  </section>
+  </details>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
+  // a link to a section (#llm) opens the folded part it is in
+  function unfold() {
+    const target = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    const fold = target && target.closest("details");
+    if (fold && !fold.open) { fold.open = true; target.scrollIntoView(); }
+  }
+  addEventListener("hashchange", unfold);
+  unfold();
   for (const btn of document.querySelectorAll("[data-copy]")) {
     btn.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = "Kopiert"; }

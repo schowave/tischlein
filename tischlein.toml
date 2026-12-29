@@ -3,7 +3,6 @@
 [plan]
 kinder_tag = "Kinder-OK"     # Kategorie für Rezepte, die die Jungs essen
 neu_tag = "Neu"              # Kategorie für Rezepte, die ausprobiert werden sollen
-ki_tag = "KI"                # Kategorie für Rezepte, die aus einer KI-Idee stammen
 hauptspeise_tag = "Hauptspeisen"  # nur solche Gerichte (oder mit Thema) kommen in den Neu-Slot
 portionen = 4                # so viele Portionen plant Tischlein pro Gericht, Rezepte werden umgerechnet
 neu_slot = "do"              # Tag für das Neu-Rezept; "" schaltet den Neu-Slot ab
@@ -24,6 +23,7 @@ vorrat = ["Salz", "Pfeffer", "Zucker", "Mehl", "Öl", "Olivenöl", "Rapsöl", "S
 [erinnerung]
 # Meldungen an Home Assistant (HA_WEBHOOK_URL); "" schaltet die jeweilige Meldung ab
 uhrzeit = "18:00"            # Vorabend: „Morgen gibt's …“ samt Vorbereitung
+morgens = "08:00"             # am selben Morgen, nur wenn etwas anzusetzen ist (z. B. Hefeteig)
 bewertung = "13:00"          # nach dem Mittagessen: „Wie war's?“ mit Knöpfen
 entwurf = "fr 17:00"         # Entwurf für die nächste Woche anlegen und melden
 freigabe = "so 18:00"        # einmal erinnern, wenn die nächste Woche noch nicht freigegeben ist

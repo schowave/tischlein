@@ -60,7 +60,7 @@ Das Prinzip ist „Sous-Chef“: Tischlein schlägt vor, die Familie gibt frei.
 
 **Kochen und einkaufen**
 - **Heute auf einen Blick:** das Gericht mit Foto, Kochzeit und was ihr für morgen vorbereiten
-  müsst (TK auftauen, Hülsenfrüchte einweichen …).
+  müsst (TK auftauen, Hülsenfrüchte einweichen …), zum Abhaken.
 - **Kochen:** Zutaten auf eure Portionen umgerechnet und zum Abhaken, die Schritte groß lesbar;
   der Bildschirm bleibt an.
 - **Einkaufsliste nach Zutaten:** gleiche Zutaten aus allen Rezepten zusammengeführt, Mengen
@@ -75,7 +75,7 @@ Das Prinzip ist „Sous-Chef“: Tischlein schlägt vor, die Familie gibt frei.
   Ein Knopf übergibt die offenen Einträge; nach dem Umplanen zeigt die Liste, was sich seitdem geändert hat,
   und „Bring aktualisieren“ schickt nur das (Weggefallenes verschwindet aus Bring). Die Bring-Liste wählt ihr
   in den Einstellungen. Neue Einträge melden sich über Home Assistant auf dem Handy der anderen.
-- **Bewertung nach jedem Essen:** gut, ging so, nie wieder. Lieblingsgerichte kommen öfter, und
+- **Bewertung nach jedem Essen:** „Gut“, „Ging so“, „Kam nicht an“ oder „Nie wieder“, auf Wunsch pro Person. Lieblingsgerichte kommen öfter, und
   „Gut“ als erste Bewertung macht ein Rezept Kinder-OK (auch in Paprika; zurücknehmbar in der Meldung
   oder über den Kinder-OK-Schalter bei den Rezepten). Über Home Assistant
   fragt Tischlein nach dem Mittagessen „Wie war's?“, die Antwort ist ein Knopf in der Mitteilung.
@@ -94,14 +94,16 @@ Das Prinzip ist „Sous-Chef“: Tischlein schlägt vor, die Familie gibt frei.
 - **Vorschläge prüfen:** Das LLM schlägt für Rezepte ohne Thema ein Thema und ohne Kochzeit eine
   Zeit vor; ihr bestätigt pro Zeile oder alles auf einmal. Neue Rezepte fragt Tischlein nach dem
   Paprika-Abgleich von selbst; die Zahl der offenen Vorschläge steht an „Rezepte“ in der Leiste.
-- **Ideen:** neue Gerichte vom LLM, passend zu dem, was ihr mögt, mit Fortschrittsanzeige; per
-  Klick als „Neu“ und „KI“ nach Paprika.
 - **Rezepte aus dem Netz:** einen Link von Chefkoch & Co. teilen oder einfügen, Tischlein zeigt
   eine Vorschau mit Thema-Vorschlag und übernimmt das Rezept mit Quelle und „Neu“ nach Paprika.
   Liest das schema.org-Rezeptformat der Seite, sonst hilft das LLM; ein Rezept kommt nie doppelt.
 - **Rückblick:** was gekocht wurde, Themen, Bewertungen, Lieblinge, die lange nicht dran waren.
   Was ihr anders oder ohne Plan gekocht habt, tragt ihr nach („Stattdessen gekocht …“), auch
   ohne Rezept; es zählt für Rückblick und Rotation.
+- **Muss weg:** Lauch und Sahne eintragen, die nächste Planung bevorzugt Gerichte damit. Auch angebrochene
+  Packungen teilen sich die Gerichte einer Woche lieber.
+- **Familie:** pro Person Abneigungen und Allergien. Was eine Allergie nennt, plant Tischlein nie von selbst
+  (gelesen werden nur Name und Zutaten, keine Spuren).
 - **Reste verwerten:** Die Rezeptsuche findet auch Zutaten, „Zucchini Feta“ zeigt alles mit beidem.
 - **Rezeptverwaltung** mit Foto, Zutaten und Kinder-OK-Schalter; Kategorien und Papierkorb werden
   sofort nach Paprika zurückgeschrieben.
@@ -141,7 +143,7 @@ Nur ansehen, ohne Paprika: `uv run --frozen python scripts/demo.py data-demo` un
    In der Rezeptverwaltung lassen sie sich anlegen und zuordnen, dort setzt ihr auch Kinder-OK.
 3. **Woche planen:** auf der Startseite „Woche planen“, einzelne Tage tauschen, dann „Woche
    freigeben“.
-4. **Kalender aufs iPhone:** unter **Einstellungen → Kalender auf dem iPhone** den Knopf „Auf
+4. **Kalender aufs iPhone:** unter **Einstellungen → Kalender-Abo** den Knopf „Auf
    diesem Gerät abonnieren“ am iPhone öffnen. Das iPhone fragt, in welchem Konto der Kalender
    liegen soll, iCloud bringt ihn auf alle Geräte.
 5. **Home Assistant** (optional):
@@ -170,8 +172,8 @@ Import/Export im Paprika-Format exportieren und die Datei auf der Startseite hoc
 ## Auf dem iPhone
 
 - **Als App auf den Home-Bildschirm:** in Safari „Teilen → Zum Home-Bildschirm“. Tischlein bekommt
-  ein eigenes Symbol und unten eine Leiste mit Woche, Einkauf und Rezepten. „Neues finden“ (Stöbern, Rezept-Link, Ideen)
-  liegt unter Rezepte, der Rückblick unter der Woche.
+  ein eigenes Symbol und unten eine Leiste mit Woche, Einkauf, Rezepten und „Neues finden“ (Stöbern, Rezept-Link).
+  Der Rückblick liegt unter der Woche.
 - **Updates:** Jede Seite kommt frisch vom Server, CSS und JavaScript tragen die Version im Link.
   Nach einem Release ist die neue Fassung beim nächsten Öffnen da; hängt die App noch im
   Speicher, einmal in der App-Übersicht schließen.
@@ -190,7 +192,7 @@ Import/Export im Paprika-Format exportieren und die Datei auf der Startseite hoc
 
   Danach in der Chefkoch-App „Teilen → Zu Tischlein“: Die Vorschau öffnet sich im Browser,
   „Nach Paprika übernehmen“ legt das Rezept an. Ohne Kurzbefehl geht es über das Feld
-  „Rezept-Link einfügen“ unter Rezepte → Neues finden.
+  „Rezept-Link einfügen“ unter „Neues finden“.
 
 ## Konfiguration
 
@@ -200,7 +202,6 @@ Import/Export im Paprika-Format exportieren und die Datei auf der Startseite hoc
 |---|---|---|
 | `plan.kinder_tag` | `Kinder-OK` | Kategorie für Gerichte, die die Kinder essen |
 | `plan.neu_tag` | `Neu` | Kategorie für Rezepte zum Ausprobieren |
-| `plan.ki_tag` | `KI` | Kategorie für Rezepte, die aus einer übernommenen KI-Idee stammen |
 | `plan.hauptspeise_tag` | `Hauptspeisen` | Nur solche Gerichte (oder mit Thema) kommen in den Neu-Slot |
 | `plan.portionen` | `4` | So viele Portionen plant Tischlein pro Gericht; die Einkaufsliste rechnet die Rezepte darauf um, pro Tag änderbar |
 | `plan.neu_slot` | `do` | Wochentag des Neu-Slots, `""` schaltet ihn ab |
@@ -210,11 +211,14 @@ Import/Export im Paprika-Format exportieren und die Datei auf der Startseite hoc
 | `abgleich.alle_minuten` | `15` | Automatische Prüfung auf Änderungen in Paprika, `0` = aus |
 | `einkauf.vorrat` | Salz, Pfeffer, Öl … | Was nie auf die Einkaufsliste kommt |
 | `erinnerung.uhrzeit` | `"18:00"` | Vorabend-Meldung an Home Assistant, `""` = aus |
+| `erinnerung.morgens` | `"08:00"` | Was am selben Morgen anzusetzen ist (Hefeteig), nur wenn es etwas gibt, `""` = aus |
 | `erinnerung.bewertung` | `"13:00"` | „Wie war's?“ nach dem Mittagessen, mit Knöpfen in der Mitteilung, `""` = aus |
 | `erinnerung.entwurf` | `"fr 17:00"` | Entwurf für die nächste Woche anlegen und melden, `""` = aus |
 | `erinnerung.freigabe` | `"so 18:00"` | Einmal erinnern, wenn die nächste Woche noch nicht freigegeben ist, `""` = aus |
 | `[[tage]]` | Mo–Fr | Ein Eintrag pro Thementag: `tag = "mo"`, `thema = "Hähnchen"` |
 
+Themen, Neu-Slot, Cooldown, Portionen, Vorräte und Meldezeiten lassen sich auch unter **Einstellungen →
+Wochenschema** ändern; das gilt dann vor der Datei, bis ihr „Zurück zu tischlein.toml“ wählt.
 Kalendername, Uhrzeit und Dauer stellt ihr unter **Einstellungen** ein.
 
 ### Umgebungsvariablen
@@ -247,16 +251,16 @@ uv run tischlein serve [--port 8080]                    # Web-Oberfläche und AP
 
 | Methode | Pfad | Zweck |
 |---|---|---|
-| `GET` | `/api/heute`, `/api/morgen` | Gericht, Vorbereitung, freier Tag, für Home Assistant |
+| `GET` | `/api/heute`, `/api/morgen` | Gericht, Bild, Vorbereitung mit offenen Aufgaben, Reste, freier Tag, für Home Assistant |
 | `GET` | `/api/einkauf?woche=…` | Einkaufsliste der Woche |
 | `POST` | `/api/einkauf/{woche}/eintrag` | `{"name": "Kaffee", "menge": "500 g"}`, meldet sich bei Home Assistant |
 | `POST` | `/api/einkauf/{woche}/alle-erledigt`, `…/erledigte-entfernen` | Alles abhaken, Abgehakte entfernen |
 | `GET` | `/api/einkauf/{woche}/bring` | Stand der Bring-Übergabe: übergeben, wann, was sich seitdem geändert hat |
 | `POST` | `/api/einkauf/{woche}/bring` | An Bring übergeben: nur, was seit der letzten Übergabe neu, anders oder weg ist |
 | `POST` | `/api/bring/listen` | Home Assistant meldet seine Bring-Listen (für die Auswahl in den Einstellungen) |
-| `POST` | `/api/ideen/start`, `GET /api/ideen/status` | Rezeptideen im Hintergrund erzeugen, Fortschritt |
-| `GET` | `/api/plan?woche=aktuell\|naechste\|JJJJ-MM-TT` | Wochenplan als JSON, mit Nachträgen statt des Geplanten |
-| `POST` | `/api/bewertung` | `{"datum": "JJJJ-MM-TT", "urteil": "gut\|mittel\|nie"}`: bewertet, was an dem Tag gegessen wurde |
+| `POST` | `/api/vorbereitung` | `{"datum": "JJJJ-MM-TT", "aufgabe": "auftauen"}`: Vorbereitung erledigt (`"erledigt": false` nimmt es zurück) |
+| `GET` | `/api/plan?woche=aktuell\|naechste\|JJJJ-MM-TT` | Wochenplan als JSON, mit Nachträgen statt des Geplanten; je Tag auch frei, Reste, von Hand, Portionen, Bild, Link |
+| `POST` | `/api/bewertung` | `{"datum": "JJJJ-MM-TT", "urteil": "gut\|mittel\|schlecht\|nie"}`: bewertet, was an dem Tag gegessen wurde |
 | `POST` | `/api/plaene/freigeben` | `{"woche": "JJJJ-MM-TT"}`: gibt den Entwurf dieser Woche frei |
 | `POST` | `/api/rezepte/{uid}/wunsch` | `{"an": true}`: auf die Wunschliste (oder gleich in den Entwurf der nächsten Woche) |
 | `POST` | `/api/vorschlaege/start`, `…/alle`, `GET …/status` | Vorschläge für Thema und Kochzeit holen, alle übernehmen, Fortschritt |

@@ -16,6 +16,8 @@ QUICK_TAG = "Schnell"
 AVOID_REASON = "Enthält etwas, das die Kinder nicht mögen; nichts anderes zum Thema übrig"
 QUICK_REASON = "Kein schnelles Rezept zum Thema"
 ANY_THEME = "Beliebig"  # Themenwechsel to "any lunch dish"
+USE_UP = 6.0  # chance factor for a dish with something from the "Muss weg" list
+SHARED_PACK = 2.0  # ... for one that finishes a pack another dish of the week leaves open
 
 
 def _hours(part: str) -> float:
@@ -67,10 +69,16 @@ def week_start_of(day: date) -> date:
 class _View:
     """Recipes as the planner sees them: Paprika tags overlaid with local feedback."""
 
-    def __init__(self, recipes: Iterable[Recipe], config: PlanConfig, feedback: Mapping[str, Verdict]):
+    def __init__(
+        self,
+        recipes: Iterable[Recipe],
+        config: PlanConfig,
+        feedback: Mapping[str, Verdict],
+        forbidden: frozenset[str] = frozenset(),
+    ):
         self.config = config
         self.feedback = feedback
-        self.recipes = [r for r in recipes if feedback.get(r.uid) != "nein"]
+        self.recipes = [r for r in recipes if feedback.get(r.uid) != "nein" and r.uid not in forbidden]
 
     def kid_ok(self, r: Recipe) -> bool:
         return self.feedback.get(r.uid) == "ok" or r.has_tag(self.config.kid_tag)
@@ -160,6 +168,28 @@ def plan_day(
     return Meal(day, recipe.uid, recipe.name, rule.theme, reason="; ".join(x for x in reasons if x))
 
 
+def _boosted(
+    weights: Mapping[str, float],
+    in_week: Mapping[str, date],
+    use_up: Mapping[str, frozenset[str]],
+    packs: Mapping[str, frozenset[str]],
+    use_up_since: Mapping[str, date],
+) -> dict[str, float]:
+    """The weights for the next day: dishes that use what must go (until a dish of the week does,
+    on or after the day it was entered: what an earlier dish left over still must go) or
+    that finish a pack another dish of the week opens come more often."""
+    done = {w for uid, d in in_week.items() for w in use_up.get(uid, ()) if d >= use_up_since.get(w, date.min)}
+    opened = {p for uid in in_week for p in packs.get(uid, ())}
+    out = dict(weights)
+    for uid, words in use_up.items():
+        if words - done:
+            out[uid] = out.get(uid, 1.0) * USE_UP
+    for uid, names in packs.items():
+        if names & opened:
+            out[uid] = out.get(uid, 1.0) * SHARED_PACK
+    return out
+
+
 def plan_week(
     week_start: date,
     recipes: Iterable[Recipe],
@@ -174,6 +204,10 @@ def plan_week(
     avoid: Iterable[str] = (),
     quick: Iterable[date] = (),
     themes: Mapping[date, str] | None = None,
+    forbidden: Iterable[str] = (),
+    use_up: Mapping[str, frozenset[str]] | None = None,
+    packs: Mapping[str, frozenset[str]] | None = None,
+    use_up_since: Mapping[str, date] | None = None,
 ) -> list[Meal]:
     """Plan lunches for the week starting on week_start (a Monday).
 
@@ -185,15 +219,21 @@ def plan_week(
     (or tagged "Schnell") come first. `themes` (date -> theme) replaces the weekly theme of a day
     (Themenwechsel; ANY_THEME = any lunch dish). A new dish already kept (picked by hand) fills the
     week's new slot: the slot day then gets a regular dish.
+
+    Recipes in `forbidden` (an allergy) are never picked, not even when nothing else is left.
+    `use_up` (uid -> what must go that the recipe needs; `use_up_since`: when each was entered) and
+    `packs` (uid -> perishables it leaves an open pack of) raise a recipe's chance, see _boosted.
+    Kept meals on days outside the weekly schedule (it changed meanwhile) stay in the week.
     """
     if week_start.weekday() != 0:
         raise ValueError("week_start muss ein Montag sein")
     last_cooked = last_cooked or {}
     keep = keep or {}
     rng = rng or random.Random()
-    view = _View(recipes, config, feedback or {})
+    view = _View(recipes, config, feedback or {}, frozenset(forbidden))
     avoid, quick = set(avoid), set(quick)
 
+    in_week = {m.recipe_uid: m.day for m in keep.values() if m.recipe_uid and not m.leftovers}
     taken = {m.recipe_uid for m in keep.values() if m.recipe_uid} | set(exclude)
     new_open = not any(m.is_new for m in keep.values())
     meals: list[Meal] = []
@@ -205,9 +245,21 @@ def plan_week(
             meal = Meal(day, None, "Kein Mittagessen", rule.theme, reason=skip[day], skipped=True)
         else:
             meal = keep.get(day) or plan_day(
-                day, rule, view, taken, last_cooked, rng, weights, avoid=avoid, quick=day in quick, new_slot=new_open
+                day,
+                rule,
+                view,
+                taken,
+                last_cooked,
+                rng,
+                _boosted(weights or {}, in_week, use_up or {}, packs or {}, use_up_since or {}),
+                avoid=avoid,
+                quick=day in quick,
+                new_slot=new_open,
             )
         if meal.recipe_uid:
             taken.add(meal.recipe_uid)
+            in_week.setdefault(meal.recipe_uid, day)
         meals.append(meal)
-    return meals
+    planned = {m.day for m in meals}
+    meals += [m for d, m in keep.items() if d not in planned]
+    return sorted(meals, key=lambda m: m.day)

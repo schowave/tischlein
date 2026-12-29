@@ -147,6 +147,7 @@ document.addEventListener("alpine:init", () => {
       return this.base.filter((r) => !r.themen.length).length;
     },
     get listFoot() {
+      if (!this.recipes.length) return "Noch keine Rezepte.";
       if (!this.visible.length) {
         return this.onlyOpen
           ? "Alles markiert: In dieser Auswahl ist jedes Gericht Kinder-OK."
@@ -193,6 +194,12 @@ document.addEventListener("alpine:init", () => {
       if (d.portionen) parts.push(/^\d+$/.test(d.portionen) ? `${d.portionen} Portionen` : d.portionen);
       if (d.zeit) parts.push(d.zeit);
       return parts.join(" · ");
+    },
+    // what the family made of it: "Kam gut an · zuletzt gekocht am 12.11.2026"
+    history(r) {
+      const d = this.details[r.uid] || {};
+      const words = { gut: "Kam gut an", mittel: "Ging so", schlecht: "Kam nicht an" };
+      return [words[d.bewertung], d.zuletzt && `zuletzt gekocht am ${d.zuletzt}`].filter(Boolean).join(" · ");
     },
     get detailGroups() {
       const r = this.selected;

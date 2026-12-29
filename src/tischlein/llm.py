@@ -21,6 +21,10 @@ class LLMError(Exception):
     pass
 
 
+class BadJSON(LLMError):
+    """The model answered, but not with JSON: worth asking again."""
+
+
 def urllib_transport(url: str, headers: Mapping[str, str], body: bytes) -> tuple[int, bytes]:
     req = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")
     try:
@@ -45,7 +49,7 @@ def _parse_json(text: str):
                 return json.loads(text[start : end + 1])
             except json.JSONDecodeError:
                 continue
-    raise LLMError("Die Antwort des Modells war kein gültiges JSON.")
+    raise BadJSON("Die Antwort des Modells war kein gültiges JSON.")
 
 
 @dataclass
@@ -56,8 +60,15 @@ class LLMClient:
     transport: Transport = urllib_transport
 
     def chat_json(self, system: str, user: str, temperature: float = 0.4, max_tokens: int = 8000):
-        """Send one chat turn and return the parsed JSON answer. `max_tokens` is set on purpose: a
-        proxy's default (4096 at LiteLLM) cut long answers, such as a week's shopping list, mid-JSON."""
+        """Send one chat turn and return the parsed JSON answer; asked once more when it is no valid
+        JSON. `max_tokens` is set on purpose: a proxy's default (4096 at LiteLLM) cut long answers,
+        such as a week's shopping list, mid-JSON."""
+        try:
+            return self._chat_json(system, user, temperature, max_tokens)
+        except BadJSON:
+            return self._chat_json(system, user, temperature, max_tokens)
+
+    def _chat_json(self, system: str, user: str, temperature: float, max_tokens: int):
         url = self.base_url.rstrip("/") + "/chat/completions"
         body = {
             "model": self.model,

@@ -33,25 +33,27 @@ src/tischlein/
   tagging.py   Kategorie-Differenzen nach Paprika schreiben (CSV-Befehl und Oberfläche)
   views.py     View-Modelle für die Templates
   templates/   eine Seite pro Bereich (Jinja, serverseitig gerendert); _macros.html: Rezeptbild, Einkaufs-Formular;
-               waehlen.html: Rezept wählen und Nachtrag; rezept-holen.html: Vorschau eines Web-Rezepts
+               waehlen.html: Rezept wählen und Nachtrag; rezept-holen.html: Vorschau eines Web-Rezepts;
+               hilfe.html: „So funktioniert’s“; fehler.html: Fehlerseite für Browser (API und stay.js bekommen JSON)
   static/      tischlein.css; rezepte.js, ideen.js, einkauf.js = Alpine-Komponenten (Markup im Template);
                holen.js: „Nach Paprika übernehmen“ im Hintergrund mit Schritten (/api/rezept-holen/*);
                stay.js: Formulare mit data-stay schicken ohne Neuladen ab (keine springende Seite);
                update.js: neue Version auf dem Server → „Neu laden“, nach einem Update Hinweis auf „Was ist neu“;
                menus.js: Dropdowns (details.free-menu) schließen sich gegenseitig, bei Klick daneben und Escape;
                auf dem Handy kommen sie als Blatt von unten (CSS);
-               die Leiste hat vier Bereiche (Woche, Einkauf, Rezepte, Neues finden = ideen.html: Stöbern, Link, Ideen)
+               die Leiste hat vier Bereiche (Woche, Einkauf, Rezepte, Neues finden = ideen.html: Stöbern, Link)
                der Rückblick hängt unter der Woche;
-               sw.js = Service Worker (unter /sw.js), nur damit die Einkaufsliste offline öffnet;
+               sw.js = Service Worker (unter /sw.js), nur damit Einkaufsliste und geöffnete Gerichte offline aufgehen;
                manifest.webmanifest + icons/ für den Home-Bildschirm (display: browser, wegen Cloudflare Access);
                vendor/alpine-<version>.min.js, nur über `mise run vendor:alpine` aktualisieren
   planner.py   reine Funktion plan_week(...) – deterministisch über übergebenen Random
   store.py     SQLite (stdlib sqlite3), einzige Stelle mit SQL
   ics.py       ICS-Feed erzeugen (ohne Fremdbibliothek, floating local time)
   holidays.py  Feiertage bundesweit + pro Bundesland (Ostern selbst berechnet)
-  prep.py      Vorbereitungshinweise aus Zutaten (Regeln: TK auftauen, einweichen, marinieren …)
+  prep.py      Vorbereitung aus Zutaten, mit Vorlauf in Tagen (Regeln: TK auftauen, einweichen, marinieren …)
   shopping.py  Einkaufsliste: Zutaten sammeln, Vorräte filtern, LLM-Prompt und -Antwort
-  ideas.py     Rezeptideen: LLM-Prompt, Antwort prüfen, neues Paprika-Rezept bauen
+  ingredients.py  Rezepte nach Zutaten finden (Abneigungen, Muss weg), angebrochene Packungen
+  allergens.py Allergien: welche Rezepte ein Allergen nennen, Gruppen wie Laktose oder Gluten
   season.py    Saisonkalender für Deutschland, Saisonzutaten eines Rezepts, Gewichtungsfaktor
   changelog.py changelog.md (Release-Notizen, Quelle für /neu und `tischlein notizen`) lesen
   proposals.py Vorschläge für Thema und Kochzeit: LLM-Prompt und -Antwort

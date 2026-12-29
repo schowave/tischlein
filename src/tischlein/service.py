@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import random
-import re
 import secrets
 import socket
 import threading
@@ -23,18 +22,21 @@ from datetime import date, datetime, timedelta
 from datetime import time as dtime
 from pathlib import Path
 
-from . import ics, ideas, proposals, season, shopping, webrecipe
-from .config import WEEKDAY_NAMES, PlanConfig
+from . import allergens, ics, ingredients, proposals, season, shopping, webrecipe
+from .config import WEEKDAY_NAMES, DayRule, PlanConfig, apply_schedule
 from .holidays import holidays_between
 from .llm import LLMClient, LLMError
 from .models import Meal, Recipe, Verdict, WeekPlan, with_cooked
 from .paprika import recipe_from_json
 from .paprika_sync import CachedRecipe, PaprikaClient, PaprikaError
 from .planner import ANY_THEME, is_lunch, is_quick, minutes, plan_week, week_start_of
-from .prep import prep_hints
+from .prep import MAX_DAYS, PrepTask, prep_tasks, shows_on
 from .store import Store
 from .tagging import Change, apply_changes
 
+USE_UP_DAYS = 14  # an entry of the "Muss weg" list is forgotten after two weeks: by then it is gone or bad
+FAULT_AFTER = 3  # failed syncs in a row before the family hears about it
+VOTE = {"gut": 1, "mittel": 0, "schlecht": -1}
 OVERRIDE = "-"  # skipdays marker: cook on this holiday after all
 log = logging.getLogger(__name__)
 
@@ -150,8 +152,6 @@ class Tischlein:
         self._state_lock = threading.Lock()
         self._sync_state = {"laeuft": False, "phase": "", "fertig": 0, "gesamt": 0, "ergebnis": None, "fehler": None}
         self._sync_thread: threading.Thread | None = None
-        self._ideas_state = {"laeuft": False, "fertig": 0, "gesamt": 0, "ergebnis": None, "fehler": None}
-        self._ideas_thread: threading.Thread | None = None
         self._web_accept_state: dict = {"laeuft": False}
         self._proposal_state = {"laeuft": False, "fertig": 0, "gesamt": 0, "ergebnis": None, "fehler": None}
         self._proposal_thread: threading.Thread | None = None
@@ -165,6 +165,14 @@ class Tischlein:
         self._cookidoo_key: dict | None = None  # for Cookidoo's search index, see _search_cookidoo
         self._web_cache: dict[str, dict] = {}
         self._user_agent = user_agent
+
+        self.file_config = config  # as in tischlein.toml; the settings may change the weekly schedule
+        schedule = json.loads(store.meta("wochenschema") or "null")
+        if schedule:
+            try:
+                self.config = apply_schedule(config, schedule)
+            except ValueError, KeyError, TypeError:
+                log.exception("Wochenschema aus den Einstellungen ist ungültig, es gilt tischlein.toml")
 
         # A login entered in the settings wins over PAPRIKA_EMAIL/PAPRIKA_PASSWORD.
         email, password = store.meta("paprika_email"), store.meta("paprika_password")
@@ -214,9 +222,10 @@ class Tischlein:
             "uhrzeit": self.store.meta("kalender_uhrzeit") or f"{cfg.lunch_time:%H:%M}",
             "minuten": int(self.store.meta("kalender_minuten") or cfg.lunch_minutes),
             "token": token,
+            "vorbereitung": self.store.meta("kalender_vorbereitung") == "1",
         }
 
-    def save_calendar_settings(self, name: str, uhrzeit: str, minuten: int) -> None:
+    def save_calendar_settings(self, name: str, uhrzeit: str, minuten: int, prep: bool = False) -> None:
         name = name.strip()[:60] or "Tischlein Mittagessen"
         try:
             hour, minute = (int(x) for x in uhrzeit.split(":"))
@@ -228,17 +237,45 @@ class Tischlein:
         self.store.set_meta("kalender_name", name)
         self.store.set_meta("kalender_uhrzeit", f"{hour:02d}:{minute:02d}")
         self.store.set_meta("kalender_minuten", str(minuten))
+        self.store.set_meta("kalender_vorbereitung", "1" if prep else "")
 
     def renew_calendar_token(self) -> str:
         token = secrets.token_urlsafe(18)
         self.store.set_meta("kalender_token", token)
         return token
 
-    def calendar_ics(self) -> str:
+    def calendar_ics(self, base_url: str = "", today: date | None = None) -> str:
+        """The feed; entries from today on link to their cooking page and say what to prepare."""
         s = self.calendar_settings()
+        today = today or date.today()
         hour, minute = (int(x) for x in s["uhrzeit"].split(":"))
         cfg = replace(self.config, lunch_time=dtime(hour, minute), lunch_minutes=s["minuten"])
-        return ics.render([self.eaten(p) for p in self.store.approved_plans()], cfg, name=s["name"])
+        plans = [self.eaten(p) for p in self.store.approved_plans()]
+        details = {}
+        for m in (m for p in plans for m in p.meals if m.day >= today and m.recipe_uid and not m.skipped):
+            info = self.day_info(m.day)
+            lines = [f"Zeit: {info['zeit']}"] if info.get("zeit") else []
+            lines += [f"Allergie: {info['allergien']}"] if info.get("allergien") else []
+            lines += [f"Vorbereitung: {t}" for t in info["vorbereitung"]]
+            url = f"{base_url}/kochen/{m.day.isoformat()}" if base_url and not m.leftovers else ""
+            tasks = tuple(t for t, done in self._prep(m) if not done) if s["vorbereitung"] else ()
+            details[m.day] = ics.DayDetails(tuple(lines), url, tasks)
+        return ics.render(plans, cfg, name=s["name"], details=details)
+
+    # Weekly schedule -------------------------------------------------------------
+
+    def save_schedule(self, data: dict) -> None:
+        """The weekly schedule from the settings, in the shape of tischlein.toml. Counts from the next
+        planning on; weeks already planned keep their dishes."""
+        self.config = apply_schedule(self.file_config, data)
+        self.store.set_meta("wochenschema", json.dumps(data, ensure_ascii=False))
+
+    def reset_schedule(self) -> None:
+        self.store.set_meta("wochenschema", "")
+        self.config = self.file_config
+
+    def schedule_changed(self) -> bool:
+        return bool(self.store.meta("wochenschema"))
 
     # Recipes -----------------------------------------------------------------
 
@@ -305,6 +342,11 @@ class Tischlein:
             "zeit": (raw.get("total_time") or raw.get("cook_time") or "").strip(),
             "quelle": raw.get("source_url") or "",
             "bild": bool(raw.get("photo_hash") or raw.get("photo")),
+            "zuletzt": f"{last:%d.%m.%Y}" if (last := self.store.last_cooked(date.today()).get(uid)) else "",
+            "bewertung": self.verdict([r for r in self.store.ratings() if r["uid"] == uid]) or "",
+            "allergien": sorted(self.allergy_hits().get(uid, ())),
+            "notizen": (raw.get("notes") or "").strip(),
+            "naehrwerte": (raw.get("nutritional_info") or "").strip(),
         }
 
     def recipe_photo(self, uid: str, fetch: Callable[[str], bytes] | None = None) -> Path | None:
@@ -417,6 +459,7 @@ class Tischlein:
         summary = f"{count} Rezepte, {result.fetched} geladen, {result.removed} entfernt"
         self.store.set_meta("last_sync", f"{datetime.now():%d.%m.%Y %H:%M} – {summary}")
         self.store.set_meta("last_sync_error", "")
+        self._fault_over("paprika")
         return summary
 
     def sync_status(self) -> dict:
@@ -455,6 +498,7 @@ class Tischlein:
                 self.store.set_meta("paprika_counters", self._counters_after_sync)
         except PaprikaError as e:
             self.store.set_meta("last_sync_error", f"{datetime.now():%d.%m.%Y %H:%M} – {e}")
+            self._fault("paprika", f"Der Abgleich mit Paprika klappt nicht: {e}")
             result["fehler"] = str(e)
         except Exception as e:  # noqa: BLE001 - surface anything in the UI instead of a silent dead thread
             result["fehler"] = f"Unerwarteter Fehler: {e}"
@@ -502,24 +546,53 @@ class Tischlein:
         for k in ("llm_base_url", "llm_api_key", "llm_model"):
             self.store.set_meta(k, "")
 
-    # People (from Cloudflare Access) ---------------------------------------------
+    # Family (signed in through Cloudflare Access, or added by hand) --------------------
 
-    def people(self) -> dict[str, str]:
-        return json.loads(self.store.meta("personen") or "{}")
+    def family(self) -> list[dict]:
+        """Everyone with the name to show: {"id", "name", "email", "child", "dislikes", "allergies", "shown"}."""
+        return [{**m, "shown": m["name"] or m["email"]} for m in self.store.family()]
 
     def person_name(self, email: str | None) -> str:
         if not email:
             return ""
-        people = self.people()
-        if email not in people:
-            people[email] = ""
-            self.store.set_meta("personen", json.dumps(people, ensure_ascii=False))
-        return people.get(email) or email
+        known = next((m for m in self.family() if m["email"] == email), None)
+        if known is None:
+            self.store.add_member("", email)
+            return email
+        return known["shown"]
 
-    def save_people(self, names: dict[str, str]) -> None:
-        people = self.people()
-        people.update({e: n.strip() for e, n in names.items() if e in people})
-        self.store.set_meta("personen", json.dumps(people, ensure_ascii=False))
+    def add_member(self, name: str, child: bool = False) -> int:
+        """Someone without a login, usually a child."""
+        name = name.strip()[:40]
+        self._check_name(name)
+        return self.store.add_member(name, child=child)
+
+    def _check_name(self, name: str, member_id: int | None = None) -> None:
+        if not name:
+            raise ValueError("Bitte einen Namen eintragen.")
+        if any(m["shown"].casefold() == name.casefold() and m["id"] != member_id for m in self.family()):
+            raise ValueError(f"{name} gibt es schon.")
+
+    def save_member(self, member_id: int, name: str, child: bool, dislikes: str, allergies: str) -> None:
+        m = next((m for m in self.family() if m["id"] == member_id), None)
+        if m is None:
+            raise KeyError("Diese Person gibt es nicht mehr.")
+        name = name.strip()[:40]
+        if name or not m["email"]:  # someone signed in may stay without a name: the address shows
+            self._check_name(name, member_id)
+        new = {"id": member_id, "name": name, "child": child}
+        new.update(dislikes=self._word_list(dislikes), allergies=self._word_list(allergies))
+        self.store.save_member(new, m["shown"], name or m["email"])
+
+    def remove_member(self, member_id: int) -> None:
+        self.store.remove_member(member_id)
+
+    @staticmethod
+    def words(text: str) -> list[str]:
+        return list(dict.fromkeys(w.strip() for w in text.replace("\n", ",").split(",") if w.strip()))
+
+    def _word_list(self, text: str) -> str:
+        return ", ".join(self.words(text))
 
     # Shopping list -------------------------------------------------------------
 
@@ -641,101 +714,6 @@ class Tischlein:
             self._shopping_pending[week_start] = timer
         timer.start()
 
-    # Ideas ---------------------------------------------------------------------
-
-    def generate_ideas(self, count: int = 6, progress=None, theme: str | None = None) -> int:
-        """Ask the LLM for `count` ideas, one dish per request; `theme` asks for that theme only.
-
-        Single-dish answers are short (a long list tends to come back cut off and is then no valid
-        JSON), each idea is stored as soon as it arrives, and `progress(done, total)` can report
-        real progress. A failed request is skipped; only when none succeeds is the error raised.
-        """
-        client = self.llm()
-        if client is None:
-            raise LLMError("Kein LLM eingerichtet. In den Einstellungen Basis-URL, Schlüssel und Modell eintragen.")
-        recipes = self.store.recipes()
-        feedback = self.store.feedback()
-        by_uid = {r.uid: r for r in recipes}
-        verdicts: dict[str, str] = {}
-        for rt in self.store.ratings():
-            verdicts[rt["uid"]] = rt["verdict"]
-        liked = [r.name for r in recipes if r.has_tag(self.config.kid_tag) or verdicts.get(r.uid) == "gut"]
-        disliked = [by_uid[u].name for u, v in verdicts.items() if v == "schlecht" and u in by_uid]
-        disliked += [by_uid[u].name for u, v in feedback.items() if v == "nein" and u in by_uid]
-        themes = list(self.config.themes)
-        supply = self.theme_supply()
-        if theme is not None and theme not in themes:
-            raise LLMError(f"Unbekanntes Thema: {theme}")
-        focus = [theme] if theme else ideas.focus_themes(supply, themes)
-        open_ideas = [i["name"] for i in self.store.ideas("neu")]
-        suggested: list[str] = []
-        error: LLMError | None = None
-        if progress:
-            progress(0, count)
-        for n in range(count):
-            prompt = ideas.build_prompt(
-                liked,
-                sorted(set(disliked)),
-                [r.name for r in recipes],
-                supply,
-                themes,
-                1,
-                date.today(),
-                theme=focus[n % len(focus)] if focus else None,
-                suggested=open_ideas + suggested,
-                avoid=self.dislikes(),
-            )
-            try:
-                found = ideas.parse_ideas(client.chat_json(ideas.SYSTEM, prompt, temperature=0.8), themes)[:1]
-            except LLMError as e:
-                error = e
-                found = []
-            self.store.add_ideas(found)
-            suggested += [i["name"] for i in found]
-            if progress:
-                progress(n + 1, count)
-        if not suggested and error is not None:
-            raise error
-        return len(suggested)
-
-    def ideas_status(self) -> dict:
-        with self._state_lock:
-            return dict(self._ideas_state)
-
-    def start_ideas(self, count: int = 6, theme: str | None = None) -> dict:
-        """Generate ideas in a background thread (several LLM calls take a minute) and return the state."""
-        if self.llm() is None:
-            raise LLMError("Kein LLM eingerichtet. In den Einstellungen Basis-URL, Schlüssel und Modell eintragen.")
-        if theme is not None and theme not in self.config.themes:
-            raise LLMError(f"Unbekanntes Thema: {theme}")
-        with self._state_lock:
-            if self._ideas_state["laeuft"]:
-                return dict(self._ideas_state)
-            self._ideas_state = {"laeuft": True, "fertig": 0, "gesamt": count, "ergebnis": None, "fehler": None}
-            state = dict(self._ideas_state)
-        self._ideas_thread = threading.Thread(
-            target=self._run_background_ideas, args=(count, theme), name="llm-ideas", daemon=True
-        )
-        self._ideas_thread.start()
-        return state
-
-    def _run_background_ideas(self, count: int, theme: str | None = None) -> None:
-        def progress(done: int, total: int) -> None:
-            with self._state_lock:
-                self._ideas_state.update(fertig=done, gesamt=total)
-
-        result: dict = {}
-        try:
-            result["ergebnis"] = self.generate_ideas(count, progress=progress, theme=theme)
-        except LLMError as e:
-            result["fehler"] = str(e)
-        except Exception as e:  # noqa: BLE001 - surface anything in the UI instead of a silent dead thread
-            result["fehler"] = f"Unerwarteter Fehler: {e}"
-            raise
-        finally:
-            with self._state_lock:
-                self._ideas_state.update(laeuft=False, **result)
-
     def _ensure_categories(self, names: list[str]) -> list[str]:
         cats = [c for c in self.paprika.categories_raw() if not c.get("deleted")]
         by_name = {c["name"].casefold(): c["uid"] for c in cats}
@@ -747,28 +725,6 @@ class Tischlein:
                 by_name[name.casefold()] = self.paprika.create_category(name, order)
             uids.append(by_name[name.casefold()])
         return uids
-
-    def accept_idea(self, idea_id: int) -> Recipe:
-        """Create the idea as a new recipe in Paprika (categories: theme, main dish, new, AI)."""
-        if self.paprika is None:
-            raise PaprikaError("Paprika-Sync ist nicht eingerichtet.")
-        idea = self.store.idea(idea_id)
-        if idea is None or idea["status"] != "neu":
-            raise KeyError("Diesen Vorschlag gibt es nicht mehr.")
-        names = [n for n in (idea.get("thema"), self.config.main_tag, self.config.new_tag, self.config.ai_tag) if n]
-        uid = str(uuid.uuid4()).upper()
-        with self._paprika_lock:
-            data = ideas.paprika_recipe(
-                idea, uid, self._ensure_categories(names), f"{datetime.now():%Y-%m-%d %H:%M:%S}"
-            )
-            self.paprika.update_recipe(data)
-            self.paprika.notify()
-            raw = self.paprika.recipe(uid)
-            cat_names = self.paprika.categories()
-        recipe = recipe_from_json(raw, cat_names)
-        self.store.upsert_recipe(recipe, raw.get("hash", ""), raw)
-        self.store.set_idea_status(idea_id, "uebernommen", uid)
-        return recipe
 
     # Web-Rezepte -----------------------------------------------------------------
 
@@ -962,16 +918,55 @@ class Tischlein:
             return set()
         return {p.name.removesuffix("-web.jpg") for p in folder.glob("*-web.jpg")}
 
-    def dismiss_idea(self, idea_id: int) -> None:
-        self.store.set_idea_status(idea_id, "verworfen")
-
     # Preparation and reminder --------------------------------------------------------
 
-    def day_info(self, day: date, approved_only: bool = False) -> dict:
-        """What is for lunch on `day`, with preparation hints (for Home Assistant)."""
+    def _prep(self, meal: Meal | None) -> list[tuple[PrepTask, bool]]:
+        """What to prepare for a meal, and whether it is done. Leftovers are cooked already."""
+        if meal is None or not meal.recipe_uid or meal.skipped or meal.leftovers:
+            return []
+        entry = self.store.raw_recipe(meal.recipe_uid)
+        raw = entry[1] if entry else {}
+        done = self.store.prep_done(meal.day)
+        tasks = prep_tasks(raw.get("ingredients") or "", raw.get("directions") or "")
+        return [(t, self._prep_id(meal, t.key) in done) for t in tasks]
+
+    @staticmethod
+    def _prep_id(meal: Meal, key: str) -> str:
+        """Ticked off for this dish: another dish on the same day starts with everything open."""
+        return f"{meal.recipe_uid}:{key}"
+
+    def prep_due(self, today: date) -> list[dict]:
+        """What belongs on today's page: preparation for today's to MAX_DAYS ahead dishes that is due.
+        [{"day", "dish", "key", "text", "done"}], nearest dish first."""
+        out = []
+        for ahead in range(MAX_DAYS + 1):
+            day = today + timedelta(days=ahead)
+            plan = self.eaten_plan(week_start_of(day))
+            meal = next((m for m in plan.meals if m.day == day), None) if plan else None
+            for t, done in self._prep(meal):
+                if shows_on(t, ahead):
+                    out.append({"day": day, "dish": meal.name, "key": t.key, "text": t.text, "done": done})
+        return out
+
+    def set_prep_done(self, day: date, task: str, on: bool = True) -> None:
         plan = self.eaten_plan(week_start_of(day))
         meal = next((m for m in plan.meals if m.day == day), None) if plan else None
-        info = {"datum": day.isoformat(), "gericht": "nichts geplant", "frei": False, "vorbereitung": []}
+        if not any(t.key == task for t, _ in self._prep(meal)):
+            raise KeyError("Diese Vorbereitung gibt es nicht mehr.")
+        self.store.set_prep_done(day, self._prep_id(meal, task), on)
+
+    def day_info(self, day: date, approved_only: bool = False) -> dict:
+        """What is for lunch on `day`, with what is still to prepare (for Home Assistant)."""
+        plan = self.eaten_plan(week_start_of(day))
+        meal = next((m for m in plan.meals if m.day == day), None) if plan else None
+        info = {
+            "datum": day.isoformat(),
+            "gericht": "nichts geplant",
+            "frei": False,
+            "reste": False,
+            "vorbereitung": [],
+            "aufgaben": [],
+        }
         skip = self.skip_map(week_start_of(day))
         if day in skip and not (meal and meal.recipe_uid):
             return {**info, "gericht": "Kein Mittagessen", "frei": True, "grund": skip[day]}
@@ -981,18 +976,24 @@ class Tischlein:
             return {**info, "gericht": "Kein Mittagessen", "frei": True, "grund": meal.reason}
         entry = self.store.raw_recipe(meal.recipe_uid) if meal.recipe_uid else None
         raw = entry[1] if entry else {}
+        tasks = [t for t, done in self._prep(meal) if not done]
         return {
             **info,
             "gericht": meal.name,
             "thema": meal.theme,
             "neu": meal.is_new,
+            "reste": meal.leftovers,
+            "rezept_uid": meal.recipe_uid,
+            "allergien": self.allergies_in(meal.recipe_uid),
             "freigegeben": plan.status == "freigegeben",
             "zeit": (raw.get("total_time") or "").strip(),
-            "vorbereitung": prep_hints(raw.get("ingredients", ""), raw.get("directions", "")),
+            "vorbereitung": [t.text for t in tasks],
+            "aufgaben": [{"aufgabe": t.key, "text": t.text, "tage_vorher": t.days_before} for t in tasks],
         }
 
     def reminder_tick(self, now: datetime | None = None) -> bool:
-        """Send tomorrow's dish (and its preparation) to Home Assistant once a day after reminder_time."""
+        """Send tomorrow's dish (and its preparation) to Home Assistant once a day after reminder_time,
+        plus what already has to start for a later dish."""
         now = now or datetime.now()
         if not (self.webhook_url and self.config.reminder_time):
             return False
@@ -1000,13 +1001,67 @@ class Tischlein:
             return False
         info = self.day_info(now.date() + timedelta(days=1), approved_only=True)
         self.store.set_meta("erinnert_am", now.date().isoformat())
-        if info["frei"] or info["gericht"] == "nichts geplant":
+        tasks = self._message_tasks(info)
+        text = ""
+        if not info["frei"] and info["gericht"] != "nichts geplant":
+            text = f"Morgen gibt's {info['gericht']}."
+            if info["vorbereitung"]:
+                text += " Vorbereitung: " + "; ".join(info["vorbereitung"]) + "."
+        for ahead in range(2, MAX_DAYS + 1):
+            later = self.day_info(now.date() + timedelta(days=ahead), approved_only=True)
+            for t in self._message_tasks(later):
+                if t["tage_vorher"] == ahead:  # on the day it starts, not every evening until then
+                    weekday = self._wd(date.fromisoformat(later["datum"]))
+                    text += f" Für {later['gericht']} am {weekday} heute schon: {t['text']}."
+                    tasks.append(t)
+        if not text:
             return False
-        text = f"Morgen gibt's {info['gericht']}."
-        if info["vorbereitung"]:
-            text += " Vorbereitung: " + "; ".join(info["vorbereitung"]) + "."
-        self._post_webhook({"titel": "Tischlein", "nachricht": text, "morgen": info})
+        self._post_webhook({"titel": "Tischlein", "nachricht": text.strip(), "morgen": info, "aufgaben": tasks})
         return True
+
+    @staticmethod
+    def _message_tasks(info: dict) -> list[dict]:
+        """The open tasks of a day as Home Assistant sends them back to /api/vorbereitung."""
+        return [{"datum": info["datum"], **t} for t in info["aufgaben"]]
+
+    def morning_tick(self, now: datetime | None = None) -> bool:
+        """What has to start this morning for today's lunch (yeast dough), once after morning_time and
+        only until lunch; nothing to do means no message."""
+        now = now or datetime.now()
+        clock, key = f"{now:%H:%M}", "morgens_erinnert"
+        if not (self.webhook_url and self.config.morning_time) or clock < self.config.morning_time:
+            return False
+        if clock >= self.calendar_settings()["uhrzeit"] or self.store.meta(key) == now.date().isoformat():
+            return False
+        info = self.day_info(now.date(), approved_only=True)
+        tasks = [t for t in self._message_tasks(info) if t["tage_vorher"] == 0]
+        if not tasks:
+            return not self._settle(key, now.date().isoformat())
+        payload = {
+            "titel": "Tischlein",
+            "nachricht": f"Für {info['gericht']} heute Mittag: " + "; ".join(t["text"] for t in tasks) + ".",
+            "art": "vorbereitung",
+            "aufgaben": tasks,
+        }
+        return self._settle(key, now.date().isoformat(), self._post_webhook(payload))
+
+    # Faults: the family hears about it before a Monday without a plan ---------------------
+
+    def _fault(self, what: str, text: str, after: int = FAULT_AFTER) -> None:
+        """Count a failure; from the `after`th in a row on tell Home Assistant, once until it is over."""
+        key = f"stoerung:{what}"
+        state = self.store.meta(key) or "0"
+        if state == "gemeldet":
+            return
+        n = int(state) + 1
+        told = False
+        if n >= after and self.webhook_url:
+            told = self._post_webhook({"titel": "Tischlein", "nachricht": text, "art": "stoerung", "bereich": what})
+        self.store.set_meta(key, "gemeldet" if told else str(n))
+
+    def _fault_over(self, what: str) -> None:
+        if self.store.meta(f"stoerung:{what}"):
+            self.store.set_meta(f"stoerung:{what}", "")
 
     def _settle(self, key: str, value: str, sent: bool = True) -> bool:
         """Remember that the message `key` is done for `value` (a day or a week). Not when Home
@@ -1311,10 +1366,12 @@ class Tischlein:
             counters = self.paprika.change_counters()
         except PaprikaError as e:
             self.store.set_meta("auto_check", f"{datetime.now():%d.%m.%Y %H:%M} – {e}")
+            self._fault("paprika", f"Der Abgleich mit Paprika klappt nicht: {e}")
             return False
         key = json.dumps({k: counters.get(k) for k in ("recipes", "categories")}, sort_keys=True)
         self.store.set_meta("auto_check", f"{datetime.now():%d.%m.%Y %H:%M}")
         if key == self.store.meta("paprika_counters") and self.store.meta("last_sync"):
+            self._fault_over("paprika")
             return False
         self._counters_after_sync = key
         self.start_sync()
@@ -1335,11 +1392,21 @@ class Tischlein:
                     if minutes > 0 and time.monotonic() >= next_sync:
                         next_sync = time.monotonic() + minutes * 60
                         self.auto_sync_tick()
-                    for tick in (self.reminder_tick, self.rating_tick, self.draft_tick, self.approve_tick):
+                    for tick in (
+                        self.reminder_tick,
+                        self.morning_tick,
+                        self.rating_tick,
+                        self.draft_tick,
+                        self.approve_tick,
+                    ):
                         try:
                             tick()
-                        except Exception:  # noqa: BLE001 - one failing message must not stop the others
+                            if tick == self.draft_tick:
+                                self._fault_over("entwurf")
+                        except Exception as e:  # noqa: BLE001 - one failing message must not stop the others
                             logging.getLogger(__name__).exception("Meldung fehlgeschlagen")
+                            if tick == self.draft_tick:
+                                self._fault("entwurf", f"Der Entwurf für die nächste Woche ist ausgefallen: {e}")
                 except Exception:  # noqa: BLE001 - never let the scheduler die
                     pass
                 if self._auto_stop.wait(60):
@@ -1360,6 +1427,7 @@ class Tischlein:
             return None
         except PaprikaError as e:
             self.store.set_meta("last_sync_error", f"{datetime.now():%d.%m.%Y %H:%M} – {e}")
+            self._fault("paprika", f"Der Abgleich mit Paprika klappt nicht: {e}")
             return str(e)
 
     @staticmethod
@@ -1443,9 +1511,10 @@ class Tischlein:
     # Ratings -----------------------------------------------------------------
 
     def rate(self, recipe_uid: str, day: date, verdict: str, person: str = "") -> bool:
-        """Rating after a meal: gut / mittel / schlecht, or "nie" (never plan again). Returns whether
-        the dish just became Kinder-OK: a "gut" as its very first rating does that (and writes the
-        category to Paprika). A Neu dish joins the rotation as before, without the announcement."""
+        """Rating after a meal, one per person: gut / mittel / schlecht, or "nie" (never plan again).
+        Returns whether the dish just became Kinder-OK: a "gut" as its very first rating does that (and
+        writes the category to Paprika), from a child once the family has children entered (see
+        _speaks_for_kids). A Neu dish joins the rotation as before, without the announcement."""
         if verdict not in ("gut", "mittel", "schlecht", "nie"):
             raise ValueError("Bewertung: gut, mittel, schlecht oder nie")
         learned = False
@@ -1455,10 +1524,15 @@ class Tischlein:
         elif verdict == "gut":
             r = self.store.recipe(recipe_uid)
             if r and recipe_uid not in self.store.feedback():
-                rated_before = any(x["uid"] == recipe_uid for x in self.store.ratings())
+                rated_before = any(
+                    x["uid"] == recipe_uid
+                    and (x["day"], x["person"]) != (day, person)
+                    and self._speaks_for_kids(x["person"])
+                    for x in self.store.ratings()
+                )
                 if r.has_tag(self.config.new_tag):
                     self.store.set_feedback(recipe_uid, "ok")  # a new dish that went down well joins the rotation
-                elif not r.has_tag(self.config.kid_tag) and not rated_before:
+                elif not r.has_tag(self.config.kid_tag) and not rated_before and self._speaks_for_kids(person):
                     # only the very first rating teaches: a "gut" after "ging so", or after the family
                     # took Kinder-OK back, changes the weight and nothing else
                     learned = True
@@ -1466,6 +1540,30 @@ class Tischlein:
                     self._write_kid_tag(recipe_uid, True)
         self.store.set_rating(recipe_uid, day, verdict, person)
         return learned
+
+    def _speaks_for_kids(self, person: str) -> bool:
+        """May this person's "gut" make a dish Kinder-OK? Children, and a rating without a name (the
+        family's, e.g. from the notification). A known adult only while no child is entered."""
+        family = self.family()
+        if not person or not any(m["child"] for m in family):
+            return True
+        return any(m["child"] and m["shown"] == person for m in family)
+
+    @staticmethod
+    def verdict(votes: list[dict]) -> str | None:
+        """Several ratings in one word: the average, and "mittel" when they are divided."""
+        if not votes:
+            return None
+        mean = sum(VOTE[v["verdict"]] for v in votes) / len(votes)
+        return "gut" if mean > 1 / 3 else ("schlecht" if mean < -1 / 3 else "mittel")
+
+    def votes(self, start: date, end: date) -> dict[tuple[str, date], list[dict]]:
+        """The ratings of the meals from start to end, by recipe and day."""
+        out: dict[tuple[str, date], list[dict]] = {}
+        for r in self.store.ratings():
+            if start <= r["day"] <= end:
+                out.setdefault((r["uid"], r["day"]), []).append(r)
+        return out
 
     def rate_day(self, day: date, verdict: str, person: str = "") -> str:
         """Rate what was eaten on `day` (the answer to „Wie war's?“). Returns the dish's name."""
@@ -1505,9 +1603,12 @@ class Tischlein:
 
     def rating_weights(self) -> dict[str, float]:
         """Chance multiplier per recipe from the family's ratings (1.0 = neutral, 0.4..1.6)."""
-        scores: dict[str, list[int]] = {}
+        meals: dict[tuple[str, date], list[int]] = {}
         for r in self.store.ratings():
-            scores.setdefault(r["uid"], []).append({"gut": 1, "mittel": 0, "schlecht": -1}[r["verdict"]])
+            meals.setdefault((r["uid"], r["day"]), []).append(VOTE[r["verdict"]])
+        scores: dict[str, list[float]] = {}
+        for (uid, _), votes in meals.items():  # each meal counts once, however many people rated it
+            scores.setdefault(uid, []).append(sum(votes) / len(votes))
         return {uid: max(0.4, min(1.6, 1 + 0.6 * sum(s) / len(s))) for uid, s in scores.items()}
 
     def planning_recipes(self) -> list[Recipe]:
@@ -1541,11 +1642,24 @@ class Tischlein:
             weights[uid] = weights.get(uid, 1.0) * (season.OUT_OF_SEASON if outs else season.IN_SEASON)
         return weights
 
-    def _plan(self, week_start: date, keep=None, exclude=()) -> list:
+    def _plan(self, week_start: date, keep=None, exclude=(), anew: bool = False) -> list:
+        """Plan the days not in `keep`. Days that were planned under an earlier weekly schedule keep
+        their place and theme, so changing one never makes it vanish; only planning the whole week
+        `anew` follows the schedule alone."""
+        config = self.config
+        old = None if anew else self.store.plan(week_start)
+        known = {rule.weekday for rule in config.days}
+        extra = [
+            DayRule(m.day.weekday(), m.theme or ANY_THEME)
+            for m in (old.meals if old else [])
+            if m.day.weekday() not in known
+        ]
+        if extra:
+            config = replace(config, days=tuple(sorted([*config.days, *extra], key=lambda d: d.weekday)))
         return plan_week(
             week_start,
             self.planning_recipes(),
-            self.config,
+            config,
             last_cooked=self.store.last_cooked(week_start),
             feedback=self.store.feedback(),
             rng=self.rng,
@@ -1556,17 +1670,119 @@ class Tischlein:
             avoid=self.avoided_uids(),
             quick=self.store.quickdays(week_start, week_start + timedelta(days=6)),
             themes=self.store.themedays(week_start, week_start + timedelta(days=6)),
+            forbidden=self.allergy_hits(),
+            use_up=self.use_up_hits(),
+            packs=self.open_packs(),
+            use_up_since=self.use_up_since(),
         )
 
-    # Dislikes and quick days ---------------------------------------------------
+    # Dislikes, allergies, what must go -------------------------------------------
+
+    def family_dislikes(self) -> list[str]:
+        """What "the children" don't like, entered for all of them together ("Pilze, Oliven")."""
+        return self.words(self.store.meta("abneigungen") or "")
 
     def dislikes(self) -> list[str]:
-        """Ingredients the children don't like, as entered in the settings ("Pilze, Oliven")."""
-        return [w.strip() for w in (self.store.meta("abneigungen") or "").split(",") if w.strip()]
+        """Everything someone does not like: the common list and each person's."""
+        own = [w for m in self.store.family() for w in self.words(m["dislikes"])]
+        return list(dict.fromkeys([*self.family_dislikes(), *own]))
 
     def save_dislikes(self, text: str) -> None:
-        words = [w.strip() for w in text.replace("\n", ",").split(",") if w.strip()]
-        self.store.set_meta("abneigungen", ", ".join(dict.fromkeys(words)))
+        self.store.set_meta("abneigungen", self._word_list(text))
+
+    def allergies(self) -> list[str]:
+        return list(dict.fromkeys(w for m in self.store.family() for w in self.words(m["allergies"])))
+
+    def allergy_hits(self) -> dict[str, frozenset[str]]:
+        """Per recipe the allergies it names; Tischlein never plans these by itself."""
+        return self._indexed("_allergic", self.allergies(), lambda words, _: allergens.containing(words, self._texts()))
+
+    def _texts(self) -> dict[str, list[str]]:
+        """Everything an allergy may be named in: the recipe's name and its full ingredient text."""
+        raws = self.store.paprika_cache()
+        return {
+            r.uid: [r.name, *(raws[r.uid][1].get("ingredients") or "").splitlines()] if r.uid in raws else [r.name]
+            for r in self.store.recipes()
+        }
+
+    def allergies_in(self, recipe_uid: str | None) -> str:
+        """The allergies a planned dish names, for the warning beside it; "" when there are none."""
+        return ", ".join(sorted(self.allergy_hits().get(recipe_uid or "", ())))
+
+    def unreadable_uids(self) -> set[str]:
+        """Recipes without ingredients in Paprika: nothing to check an allergy against."""
+        return {r.uid for r in self.store.recipes() if not self.ingredient_index().get(r.uid)}
+
+    def _indexed(self, name: str, words: list[str], find) -> dict[str, frozenset[str]]:
+        """`find(words, ingredient index)`, kept until the raw cache or the words change."""
+        if not words:
+            return {}
+        key = (self.store.cache_generation, tuple(words))
+        cached = getattr(self, name, None)
+        if cached is None or cached[0] != key:
+            cached = (key, find(words, self.ingredient_index()))
+            setattr(self, name, cached)
+        return cached[1]
+
+    def use_up(self, today: date | None = None) -> list[str]:
+        """„Muss weg“: what lies in the fridge and should be cooked soon, oldest first."""
+        since = ((today or date.today()) - timedelta(days=USE_UP_DAYS)).isoformat()
+        entries = json.loads(self.store.meta("muss_weg") or "{}")
+        return [w for w, day in entries.items() if day >= since]
+
+    def use_up_since(self) -> dict[str, date]:
+        """The day each „Muss weg“ was entered."""
+        return {w: date.fromisoformat(d) for w, d in json.loads(self.store.meta("muss_weg") or "{}").items()}
+
+    def add_use_up(self, text: str, today: date | None = None) -> None:
+        today = today or date.today()
+        entries = json.loads(self.store.meta("muss_weg") or "{}")
+        kept = {w: entries[w] for w in self.use_up(today)}
+        known = {w.casefold() for w in kept}
+        words = [w[:40] for w in self.words(text)]
+        if not words:
+            raise ValueError("Was muss weg? Bitte eine Zutat eintragen.")
+        kept.update({w: today.isoformat() for w in words if w.casefold() not in known})
+        self.store.set_meta("muss_weg", json.dumps(kept, ensure_ascii=False))
+
+    def remove_use_up(self, word: str) -> None:
+        entries = json.loads(self.store.meta("muss_weg") or "{}")
+        entries.pop(word, None)
+        self.store.set_meta("muss_weg", json.dumps(entries, ensure_ascii=False))
+
+    def use_up_hits(self) -> dict[str, frozenset[str]]:
+        return self._indexed("_use_up", self.use_up(), ingredients.naming)
+
+    def open_packs(self) -> dict[str, frozenset[str]]:
+        """Per recipe the perishables of which it leaves a part of the pack, at the family's portions."""
+        key = (self.store.cache_generation, self.config.portions)
+        cached = getattr(self, "_open_packs", None)
+        if cached is None or cached[0] != key:
+            out = {}
+            for uid, (_, raw) in self.store.paprika_cache().items():
+                base = shopping.base_servings(raw.get("servings")) or self.config.portions
+                found = ingredients.opened_packs(raw.get("ingredients") or "", self.config.portions / base)
+                if found:
+                    out[uid] = found
+            cached = self._open_packs = (key, out)
+        return cached[1]
+
+    def use_notes(self, plan: WeekPlan) -> dict[date, str]:
+        """Why a dish fits this week's fridge: it uses what must go, or shares an open pack."""
+        must_go, packs = self.use_up_hits(), self.open_packs()
+        cooked = [m for m in plan.meals if m.recipe_uid and not m.skipped and not m.leftovers]
+        notes = {}
+        for m in cooked:
+            parts = []
+            if words := must_go.get(m.recipe_uid):
+                parts.append("Verbraucht " + ", ".join(sorted(words)))
+            for other in cooked:
+                shared = packs.get(m.recipe_uid, frozenset()) & packs.get(other.recipe_uid, frozenset())
+                if other.day != m.day and shared:
+                    parts.append(f"Teilt sich {', '.join(sorted(shared))} mit {self._wd(other.day)}")
+            if parts:
+                notes[m.day] = " · ".join(parts)
+        return notes
 
     def ingredient_index(self) -> dict[str, list[str]]:
         """Ingredient names per recipe (no amounts, no headings), rebuilt when the raw cache changes."""
@@ -1582,30 +1798,8 @@ class Tischlein:
         return index
 
     def avoided_uids(self) -> set[str]:
-        """Recipes whose ingredients name a dislike. A word matches as itself, in a plural form or as
-        the end of a compound ("Pilze" finds "Steinpilze"), never as its start: "Oliven" does not
-        find "Olivenöl", and short words like "Ei" match only themselves ("Eier", not "eine")."""
-        words = [w.casefold() for w in self.dislikes()]
-        if not words:
-            return set()
-        key = (self.store.cache_generation, tuple(words))
-        cached = getattr(self, "_avoided", None)
-        if cached and cached[0] == key:
-            return cached[1]
-        forms = []
-        for w in words:
-            if len(w) <= 3:  # "Ei": only "ei" and "eier", never "ein" or "eis"
-                forms.append(({w, w + "er"}, False))
-                continue
-            stem = w[:-1] if w.endswith(("n", "e", "s")) else w
-            forms.append(({w, stem, stem + "n", stem + "en", stem + "e", stem + "s", stem + "er"}, True))
-        out = set()
-        for uid, names in self.ingredient_index().items():
-            tokens = {t for n in names for t in re.findall(r"[a-zäöüß]+", n.casefold())}
-            if any(t in f or (compound and any(t.endswith(x) for x in f)) for t in tokens for f, compound in forms):
-                out.add(uid)
-        self._avoided = (key, out)
-        return out
+        """Recipes whose ingredients name a dislike (how words match: ingredients.naming)."""
+        return set(self._indexed("_avoided", self.dislikes(), ingredients.naming))
 
     def _set_quick(self, day: date, on: bool) -> WeekPlan | None:
         """Mark a day as short on time. A draft keeps a dish that is already quick, otherwise picks a
@@ -1641,7 +1835,7 @@ class Tischlein:
                 keep[m.day] = m
         wished = self._wished(week_start, keep, today)
         keep.update(wished)
-        plan = WeekPlan(week_start, "entwurf", self._plan(week_start, keep=keep))
+        plan = WeekPlan(week_start, "entwurf", self._plan(week_start, keep=keep, anew=True))
         self._save(plan)
         for m in wished.values():
             self.store.set_wish(m.recipe_uid, False)
@@ -2146,8 +2340,10 @@ class Tischlein:
         self, day: date, recipe_uid: str | None = None, name: str = "", person: str = "", today: date | None = None
     ) -> None:
         with self._undoable(week_start_of(day)) as note:
-            self._log_cooked(day, recipe_uid, name, person, today)
+            again = self._log_cooked(day, recipe_uid, name, person, today)
             note["label"] = f"Nachgetragen für {self._wd(day)}"
+            if again:
+                note["label"] += f", {self._wd(again.day)} jetzt {again.name}"
 
     def remove_cooked(self, day: date) -> None:
         with self._undoable(week_start_of(day)) as note:
@@ -2276,7 +2472,7 @@ class Tischlein:
 
     def choice_hints(self, r: Recipe, day: date) -> list[str]:
         """Why the planner would not pick this dish on `day`; shown, never enforced (Rezept wählen)."""
-        hints = []
+        hints = [f"Allergie: {', '.join(sorted(a))}"] if (a := self.allergy_hits().get(r.uid)) else []
         last = self.store.last_cooked(day).get(r.uid)
         if last and last > day - timedelta(weeks=self.config.cooldown_weeks):
             hints.append(f"zuletzt am {last:%d.%m.}")
@@ -2341,7 +2537,8 @@ class Tischlein:
         if r is None:
             raise KeyError(f"Rezept {recipe_uid} nicht gefunden")
         is_new = r.has_tag(self.config.new_tag) and r.uid not in self.store.feedback()
-        hints = self.choice_hints(r, day)
+        # an allergy is worked out from the recipe wherever the meal shows (allergies_in), not kept as text
+        hints = [h for h in self.choice_hints(r, day) if not h.startswith("Allergie: ")]
         meal = Meal(
             day,
             r.uid,
@@ -2365,9 +2562,11 @@ class Tischlein:
 
     def _log_cooked(
         self, day: date, recipe_uid: str | None = None, name: str = "", person: str = "", today: date | None = None
-    ) -> None:
+    ) -> Meal | None:
         """Nachtrag: what was cooked on `day`, planned or not. A recipe from Paprika counts like any
-        cooked meal (cooldown, rating); free text only shows in the review."""
+        cooked meal (cooldown, rating); free text only shows in the review. The planned dish was not
+        cooked then, so there are no leftovers of it: its Reste-Tag, unless it is over, is planned like
+        any other day and returned."""
         today = today or date.today()
         if day > today:
             raise ValueError("Nachtragen geht für heute und vergangene Tage.")
@@ -2381,10 +2580,80 @@ class Tischlein:
             raise ValueError("Was gab es? Ein Rezept wählen oder einen Namen eintragen.")
         with self._watch(week_start_of(day)):
             self.store.set_cooked(day, recipe_uid or None, name[:120], person)
+            plan = self.store.plan(week_start_of(day))
+            planned = next((m for m in plan.meals if m.day == day), None) if plan else None
+            rest = self.next_lunch(plan, day) if planned and not planned.leftovers else None
+            if rest is None or not rest.leftovers or rest.day < today or planned.recipe_uid == recipe_uid:
+                return None
+            keep = {m.day: m for m in plan.meals if m.day != rest.day}
+            plan.meals = self._plan(plan.week_start, keep=keep, exclude={recipe_uid} if recipe_uid else ())
+            self.store.save_plan(plan)
+            return next((m for m in plan.meals if m.day == rest.day), None)
 
     def _remove_cooked(self, day: date) -> None:
         with self._watch(week_start_of(day)):
             self.store.remove_cooked(day)
+
+    # Paprika's meal planner ------------------------------------------------------
+    #
+    # Off unless switched on in the settings. Like Bring: only on a click, only this direction, and only
+    # what changed since the last time (remembered per week in meta "paprika_plan:<Monday>").
+
+    def paprika_plan_on(self) -> bool:
+        return self.paprika is not None and self.store.meta("paprika_plan") == "1"
+
+    def set_paprika_plan(self, on: bool) -> None:
+        self.store.set_meta("paprika_plan", "1" if on else "")
+
+    def _paprika_plan_changes(self, week_start: date) -> tuple[list[dict], dict]:
+        """(entries to write, what Paprika then has: {day: {"uid", "recipe_uid", "name"}})."""
+        sent = json.loads(self.store.meta(f"paprika_plan:{week_start.isoformat()}") or "{}")
+        plan = self.eaten_plan(week_start)
+        meals = plan.meals if plan and plan.status == "freigegeben" else []
+        after = {
+            m.day.isoformat(): {
+                "uid": sent.get(m.day.isoformat(), {}).get("uid", ""),
+                "recipe_uid": m.recipe_uid,
+                "name": m.name,
+            }
+            for m in meals
+            if not m.skipped and (m.recipe_uid or m.logged)
+        }
+        changed = [{"date": d, "deleted": False, **e} for d, e in after.items() if e != sent.get(d)]
+        gone = [{"date": d, "deleted": True, **e} for d, e in sent.items() if d not in after]
+        return changed + gone, after
+
+    def paprika_plan_status(self, week_start: date) -> dict:
+        entries = json.loads(self.store.meta(f"paprika_plan:{week_start.isoformat()}") or "{}")
+        sent = any(e["name"] for e in entries.values())
+        changes = self._paprika_plan_changes(week_start)[0] if self.paprika_plan_on() else []
+        return {"an": self.paprika_plan_on(), "uebertragen": sent, "offen": len(changes)}
+
+    def send_to_paprika_plan(self, week_start: date) -> int:
+        """Write the approved week into Paprika's meal planner; returns how many entries changed."""
+        if not self.paprika_plan_on():
+            raise ValueError("Der Paprika-Plan ist in den Einstellungen nicht eingeschaltet.")
+        changes, after = self._paprika_plan_changes(week_start)
+        if changes:
+            for e in changes:
+                e["uid"] = e["uid"] or str(uuid.uuid4()).upper()
+                if not e["deleted"]:
+                    after[e["date"]]["uid"] = e["uid"]
+            key = f"paprika_plan:{week_start.isoformat()}"
+            # the ids are kept before sending: if the answer gets lost, the next try writes the same
+            # entries again instead of a second set
+            before = json.loads(self.store.meta(key) or "{}")
+            for d, e in after.items():
+                before.setdefault(d, {"uid": e["uid"], "recipe_uid": None, "name": ""})
+            self.store.set_meta(key, json.dumps(before, ensure_ascii=False))
+            with self._paprika_lock:
+                self.paprika.save_meals(changes)
+                self.store.set_meta(key, json.dumps(after, ensure_ascii=False))
+                try:
+                    self.paprika.notify()
+                except PaprikaError:  # the entries are there; the apps find them at their next sync
+                    log.warning("Paprika hat den Hinweis auf den neuen Plan nicht angenommen")
+        return len(changes)
 
     def _set_status(self, week_start: date, status: str, person: str = "", notify: bool = True) -> WeekPlan:
         plan = self._require(week_start)

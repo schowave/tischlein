@@ -36,7 +36,7 @@
   https-Adresse tragen.
 - Wer angemeldet ist, kommt aus `Cf-Access-Authenticated-User-Email` (nur Anzeige und Zuordnung,
   keine Berechtigung; im LAN ohne Cloudflare ist niemand angemeldet). Namen unter
-  Einstellungen → Personen.
+  Einstellungen → Familie.
 
 ## Integrationen
 
@@ -44,7 +44,7 @@
   nur freigegebene Pläne. „Neuen geheimen Link erstellen“ macht alte Abos ungültig.
   `/kalender.ics` ohne Schlüssel nur im LAN.
 - **Home Assistant:** Kalender über „Remote Calendar“ mit dem Abo-Link; REST-Sensoren auf
-  `/api/heute` und `/api/morgen` (`gericht`, `vorbereitung`, `frei`, `grund`); Automation ruft
+  `/api/heute` und `/api/morgen` (`gericht`, `vorbereitung`, `aufgaben`, `frei`, `grund`, `reste`, `bild`); Automation ruft
   `POST /api/plaene/naechste/erzeugen` auf. Mit `HA_WEBHOOK_URL` meldet Tischlein neue Pläne und
   um `[erinnerung] uhrzeit` „Morgen gibt's …“ samt Vorbereitung (nur freigegebene Pläne, einmal
   am Tag). Trägt jemand von Hand etwas in die Einkaufsliste ein, kommt
@@ -53,10 +53,15 @@
   freitags (`entwurf`) legt Tischlein den Entwurf der nächsten Woche an und meldet ihn mit `art: entwurf`
   und `woche`, sonntags (`freigabe`) erinnert es einmal mit derselben Art. `notify_tischlein` hängt an
   beide Knöpfe; `tischlein_antwort` schickt den Tap an `POST /api/bewertung` (`datum`, `urteil`:
-  gut, mittel, nie) bzw. `POST /api/plaene/freigeben` (`woche`).
+  gut, mittel, schlecht, nie) bzw. `POST /api/plaene/freigeben` (`woche`).
   Gibt jemand eine Woche frei, kommt „<Name> hat die Woche ab 16.11. freigegeben: Mo …“ mit `art: freigabe`.
   Bringt ein Paprika-Abgleich neue Rezepte, holt Tischlein mit dem LLM Vorschläge für Thema und Kochzeit
   und meldet „3 Vorschläge für Thema oder Kochzeit unter Rezepte zu prüfen.“ mit `art: vorschlaege` und `anzahl`.
+  **Vorbereitung:** Die Vorabend-Meldung trägt `aufgaben` [{datum, aufgabe, text, tage_vorher}], auch was für
+  ein späteres Gericht schon beginnt; morgens (`[erinnerung] morgens`) kommt `art: vorbereitung` nur, wenn an
+  dem Tag etwas anzusetzen ist. Ein Knopf „Erledigt“ schickt `datum` und `aufgabe` an `POST /api/vorbereitung`.
+  **Störung:** `art: stoerung` mit `bereich` (`paprika`, `entwurf`) nach drei Fehlschlägen in Folge, einmal,
+  bis es wieder klappt. Fällt Home Assistant selbst aus, meldet das niemand.
   **Bring-Übergabe** (Liste unter Einstellungen → Bring): „An Bring übergeben“ bzw. „Bring aktualisieren“
   in der Einkaufsliste schickt den Unterschied zur letzten Übergabe der Woche als `art: bring_sync`
   (`offen` [{name, menge}]: neu oder andere Menge, `weg` [name]: abgehakt, gelöscht oder beim Neu-Sammeln
@@ -67,12 +72,26 @@
   Fürs iPhone: Automation mit Webhook-Trigger, Aktion `notify.mobile_app_<gerät>` mit
   `message: "{{ trigger.json.nachricht }}"` (Companion-App). Wer den Eintrag selbst gemacht hat,
   lässt sich über `trigger.json.von` ausfiltern.
+  **Sprachbefehl** „Was gibt's morgen?“ mit einem Satz-Auslöser, ohne Tischlein zu ändern (Sensor
+  `sensor.mittagessen_morgen` auf `/api/morgen`):
+
+  ```yaml
+  automation:
+    - alias: Tischlein sagt das Mittagessen an
+      triggers:
+        - trigger: conversation
+          command: ["was gibt es morgen [zum Mittagessen]", "was gibt's morgen [zum Mittagessen]"]
+      actions:
+        - set_conversation_response: "Morgen gibt es {{ states('sensor.mittagessen_morgen') }}."
+  ```
 - **LLM:** OpenAI-kompatibel (z. B. LiteLLM), in den Einstellungen; Tischlein ruft
   `<Basis-URL>/chat/completions` mit `response_format: json_object` und ausdrücklichem `max_tokens`
   (Standard 8000, Einkaufsliste 16000): Ohne kappt LiteLLM bei 4096, und die Antwort endet mitten im JSON.
+  Ist die Antwort kein JSON, fragt Tischlein einmal nach. Wiederholungen bei Ausfall und ein Ersatzmodell
+  gehören in LiteLLM (`num_retries`, `fallbacks`), nicht in Tischlein.
 - **iPhone-Home-Bildschirm:** In Safari „Teilen → Zum Home-Bildschirm“ legt Tischlein mit eigenem Symbol
   ab. Das Manifest nutzt `display: browser`: eine eigenständige Web-App hätte einen eigenen Cookie-Speicher
   und käme nicht durch die Anmeldung von Cloudflare Access.
-- **Offline:** Ein Service Worker (`/sw.js`) hält die Einkaufsliste und die Stildateien vor; ohne Netz
+- **Offline:** Ein Service Worker (`/sw.js`) hält die Einkaufsliste, die zehn zuletzt zum Kochen geöffneten Gerichte und die Stildateien vor; ohne Netz
   abgehakte Einträge stehen im Browser in einer Warteschlange und gehen beim nächsten Netz raus.
   Hinter Cloudflare Access wird nur eine echte Antwort (kein Umleiten zur Anmeldung) zwischengespeichert.

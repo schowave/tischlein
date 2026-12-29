@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}So funktioniert’s · Tischlein{% endblock %}
+{% block content %}
+<section class="title">
+  <div>
+    <h1>So funktioniert’s</h1>
+    <p>Tischlein schlägt vor, ihr gebt frei.</p>
+  </div>
+</section>
+<div class="help">
+  <section>
+    <h2>Die Woche</h2>
+    <p>Jeder Wochentag hat ein Thema, zum Beispiel {{ c.days[0].theme }}. Tischlein nimmt dazu ein Gericht, das ihr {{ c.cooldown_weeks }} Wochen lang nicht hattet, und einmal pro Woche etwas Neues.</p>
+    <p>Solange die Woche ein Entwurf ist, tauscht „Anderes“ das Gericht. „Frei“ streicht den Tag. Unter „Mehr“ verschiebt ihr, wählt ein Rezept oder plant Reste für den nächsten Tag.</p>
+    <p>Mit „Woche freigeben“ steht der Plan im Kalender. Spätere Änderungen gehen direkt dorthin.</p>
+  </section>
+  <section>
+    <h2>Muss weg</h2>
+    <p>Tragt unter der Woche ein, was im Kühlschrank liegt. Die nächste Planung bevorzugt Gerichte damit. Nach zwei Wochen verschwindet der Eintrag von selbst.</p>
+  </section>
+  <section>
+    <h2>Wie war’s?</h2>
+    <p>Nach dem Essen bewertet ihr mit einem Tipp, wenn ihr mögt auch einzeln. „Gut“ beim ersten Mal macht ein Gericht zu {{ c.kid_tag }}; sind Kinder eingetragen, zählt dafür ihr eigenes Urteil. „Nie wieder“ nimmt es ganz aus der Planung.</p>
+    <p>Gab es etwas anderes als geplant, tragt es unter „Mehr“ nach.</p>
+  </section>
+  <section>
+    <h2>Einkauf</h2>
+    <p>„Zutaten sammeln“ macht aus der Woche eine Liste. Sie öffnet auch ohne Netz, und eure Häkchen werden nachgeholt.</p>
+  </section>
+  <section>
+    <h2>Neue Gerichte</h2>
+    <p>Unter „Neues finden“ stöbert ihr oder fügt einen Link ein. Übernommene Rezepte landen in Paprika mit der Kategorie „{{ c.new_tag }}“ und kommen am Neu-Tag dran.</p>
+  </section>
+  <section>
+    <h2>Familie und Allergien</h2>
+    <p>In den <a href="/einstellungen#familie">Einstellungen</a> steht, wer was nicht mag oder nicht verträgt. Gerichte mit einer eingetragenen Allergie plant Tischlein nie von selbst. Es liest dafür nur Namen und Zutaten aus Paprika: Den Blick auf die Packung ersetzt das nicht.</p>
+  </section>
+</div>
+{% endblock %}

@@ -5,7 +5,7 @@
 <section class="title">
   <div>
     <h1>Neues finden</h1>
-    <p class="wide-only">Bei Chefkoch, Eat Smarter und Cookidoo stöbern oder einen Rezept-Link von einer anderen Seite einfügen.</p>
+    <p>Bei Chefkoch, Eat Smarter und Cookidoo stöbern oder einen Rezept-Link von einer anderen Seite einfügen.</p>
   </div>
 </section>
 
@@ -72,17 +72,18 @@
 <div class="grid">
   <section class="panel s6" aria-labelledby="supply-h">
     <div class="panel-head"><h2 id="supply-h">Vorrat pro Thema</h2></div>
-    <p class="panel-note wide-only">Damit sich nichts zu oft wiederholt, braucht jedes Thema {{ v.supply[0].bedarf if v.supply else 3 }} Kinder-OK-Gerichte.</p>
+    <p class="panel-note">Damit sich nichts zu oft wiederholt, braucht jedes Thema {{ v.supply[0].bedarf if v.supply else 3 }} Kinder-OK-Gerichte.</p>
     <div class="supply">
       {% for s in v.supply %}
-      <a href="/rezepte?thema={{ s.thema | urlencode }}&amp;kinder=nein" aria-label="{{ s.thema }}: {{ s.kinder_ok }} von {{ s.bedarf }} Kinder-OK, {{ s.rezepte }} Rezepte. Rezepte markieren">
+      <a href="/rezepte?thema={{ s.thema | urlencode }}&amp;kinder=nein" aria-label="{{ s.thema }}: {{ s.kinder_ok }} Kinder-OK vorhanden, {{ s.bedarf }} nötig, {{ s.rezepte }} {{ 'Rezept' if s.rezepte == 1 else 'Rezepte' }}. Rezepte markieren">
         <span class="name">{{ s.thema }}{% if not s.hat_tag %}<small>ohne Tag</small>{% endif %}</span>
-        <span class="ratio num{% if s.kinder_ok >= s.bedarf %} ok{% endif %}"><b>{{ s.kinder_ok }}</b> von {{ s.bedarf }}</span>
+        <span class="ratio num{% if s.kinder_ok >= s.bedarf %} ok{% endif %}"><b>{{ s.kinder_ok }}</b> vorhanden, {{ s.bedarf }} nötig</span>
         <span class="slots" aria-hidden="true">
           {% for n in range(s.bedarf) %}<span class="slot{% if n < s.kinder_ok %} on{% endif %}"></span>{% endfor %}
-          <span class="of num">{{ s.rezepte }} Rezepte</span>
+          <span class="of num">{{ s.rezepte }} {{ 'Rezept' if s.rezepte == 1 else 'Rezepte' }}</span>
         </span>
       </a>
+      {% if s.rezepte < s.bedarf %}<p class="supply-hint">Zu {{ s.thema }} habt ihr zu wenige Rezepte. <a href="/ideen?suche={{ s.thema.replace('/', ' ') | urlencode }}&amp;quelle={{ v.source }}">Dazu stöbern</a></p>{% endif %}
       {% endfor %}
     </div>
   </section>

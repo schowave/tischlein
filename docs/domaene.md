@@ -26,14 +26,21 @@ Commit-Nachrichten; die Spalte „Code“ nennt, wo sie im Code heißen.
 | Was ist neu | Die Änderungen jeder Version für die Familie, neueste oben; nach einem Update weist die Seite einmal darauf hin, ist eine neue Version auf dem Server, bietet sie „Neu laden“ an | `changelog.md`, `/neu`, `update.js` |
 | Nachtrag | Gekochte Mahlzeit, die nicht vom Planer kommt: „stattdessen“ ersetzt das geplante Gericht des Tages, an Tagen ohne Plan kommt sie dazu; zählt für Cooldown, Rückblick, Bewertung und Rückmeldung; auch als Freitext ohne Paprika-Rezept (dann nur Rückblick); Kalender und Home Assistant zeigen das tatsächlich Gekochte | `Cooked`, `with_cooked`, `cooked` |
 | Rückmeldung | Nach einem Neu-Rezept: `ok` (in die Rotation) oder `nein` (nie wieder) | `Feedback` |
-| Bewertung | Nach jedem Essen: gut / mittel / schlecht, eine pro Mahlzeit (wer bewertet hat, wird vermerkt); steuert die Gewichtung; „gut“ als allererste Bewertung macht ein Rezept Kinder-OK (auch in Paprika; ein Neu-Rezept kommt wie bisher in die Rotation), zurücknehmbar in der Meldung oder über den Kinder-OK-Schalter der Rezepte; Home Assistant fragt nach dem Mittagessen „Wie war's?“ mit Knöpfen | `ratings`, `rate`, `rating_tick` |
-| Freier Tag | Kein Mittagessen (Urlaub, Feiertag, Kita, „Reste vom Vortag“ …); Feiertage automatisch, „Doch kochen“ überstimmt; nicht zu verwechseln mit dem Reste-Tag eines Gerichts | `skipdays`, `holidays.py` |
+| Bewertung | Nach jedem Essen: gut / mittel / schlecht (auf der Seite „Gut“, „Ging so“, „Kam nicht an“), eine pro Mahlzeit und Person oder ohne Namen; mehrere ergeben zusammen ein Urteil (Durchschnitt, uneinig = „Ging so“); steuert die Gewichtung; „gut“ als allererste Bewertung macht ein Rezept Kinder-OK (auch in Paprika; ein Neu-Rezept kommt wie bisher in die Rotation), zurücknehmbar in der Meldung oder über den Kinder-OK-Schalter der Rezepte. Sind Kinder eingetragen, zählt dafür nur ein „gut“ eines Kindes oder ohne Namen; Home Assistant fragt nach dem Mittagessen „Wie war's?“ mit Knöpfen | `ratings`, `rate`, `rating_tick` |
+| Freier Tag | Kein Mittagessen (Urlaub, Feiertag, Kita, „Essen noch da“ …); Feiertage automatisch, „Doch kochen“ überstimmt; nicht zu verwechseln mit dem Reste-Tag eines Gerichts | `skipdays`, `holidays.py` |
 | Einkaufsliste | Zutaten der Woche ohne Vorräte, auf die Portionen umgerechnet, gleiche Zutaten zusammengeführt und nach Gang sortiert (mit LLM oder per Regeln); gelöschte Zutaten bleiben für die Woche weg, solange kein anderes Gericht sie braucht; zum ersten Mal gesammelt bei Freigabe (oder von Hand), danach sammelt sie sich bei jeder Änderung der Gerichte selbst neu | `shopping.py`, `shopping`, `shopping_removed` |
 | Bring-Übergabe | Einkaufsliste → Bring über Home Assistant, nur auf Knopfdruck und nur in diese Richtung: Tischlein plant, in Bring wird eingekauft. Tischlein merkt sich pro Woche, was es übergeben hat, und schickt danach nur den Unterschied (neu, andere Menge, weg). Ein Haken in Tischlein heißt „nicht nach Bring“; Abgehaktes und Gelöschtes wird beim nächsten Übergeben aus Bring entfernt. Aus Bring kommt nichts zurück | `send_to_bring`, `bring_status`, `bring_sent` |
-| Abneigung | Zutat, die die Kinder nicht mögen (Einstellungen); solche Rezepte plant Tischlein zuletzt | `dislikes`, `avoid` |
+| Abneigung | Zutat, die die Kinder zusammen oder eine einzelne Person nicht mögen (Einstellungen); solche Rezepte plant Tischlein zuletzt | `dislikes`, `avoid` |
 | Schneller Tag | Tag mit wenig Zeit: Gerichte bis 30 Minuten zuerst | `quickdays`, `quick` |
-| Portionen | Pro geplantem Gericht, Standard `portionen` aus tischlein.toml; skaliert die Mengen | `config.portions`, `servings` |
-| Idee | Vorschlag des LLM für ein neues Gericht; übernommen landet es mit „Neu“ in Paprika | `ideas.py`, `ideas` |
+| Portionen | Pro geplantem Gericht, Standard aus dem Wochenschema; skaliert die Mengen | `config.portions`, `servings` |
+| Familie | Wer mitisst: Angemeldete kommen über ihre Adresse von selbst dazu, Kinder und andere von Hand. Jede Person hat einen Namen, „Kind“ oder „Erwachsen“, eigene Abneigungen und Allergien | `family`, `save_member` |
+| Allergie | Zutat, die eine Person nicht verträgt (auch Gruppen wie Laktose, Gluten, Nüsse); solche Rezepte plant Tischlein nie von selbst, von Hand nur mit Hinweis. Gelesen werden Rezeptname und Zutatenzeilen aus Paprika, keine Spuren; im Zweifel fällt eher zu viel weg | `allergens.py`, `allergy_hits`, `forbidden` |
+| Muss weg | Was im Kühlschrank liegt und bald gekocht werden soll, unter der Woche eingetragen; bevorzugt Gerichte damit ab der nächsten Planung oder dem nächsten „Anderes Gericht“, ändert von selbst nichts; nach 14 Tagen vergessen | `use_up`, `USE_UP_DAYS` |
+| Angebrochene Packung | Verderbliches, von dem ein Gericht nur einen Teil der Packung braucht (Sahne, Lauch …); ein zweites Gericht damit in derselben Woche ist wahrscheinlicher | `opened_packs`, `packs` |
+| Vorbereitung | Was vor dem Kochtag zu tun ist, aus den Zutaten gelesen; jede Aufgabe weiß, wie viele Tage vorher sie beginnt (großes TK-Stück 2, Hefeteig am selben Morgen), und lässt sich abhaken, auch aus der Mitteilung | `prep.py`, `PrepTask`, `prep_done` |
+| Wochenschema | Themen der Wochentage, Neu-Slot, Cooldown, Portionen, Vorräte und Meldezeiten; aus `tischlein.toml`, in den Einstellungen überschreibbar. Gilt ab der nächsten Planung, geplante Wochen behalten ihre Gerichte | `apply_schedule`, `wochenschema` |
+| Paprika-Plan | Freigegebene Woche auf Knopfdruck in den Wochenplan von Paprika, nur in diese Richtung und nur der Unterschied zum letzten Mal; in den Einstellungen einzuschalten, noch nicht mit einem echten Konto erprobt | `send_to_paprika_plan` |
+| Störung | Meldung an Home Assistant, wenn der Abgleich mit Paprika dreimal hintereinander oder der Entwurf dreimal ausfällt; einmal, bis es wieder klappt | `_fault` |
 | Saison | Gemüse und Obst, das in Deutschland gerade Saison hat (Feld und Lager; Ganzjähriges, TK und Dose zählen nicht); gewichtet den Plan, schließt nie aus; sichtbar am Gericht, als Filter „Jetzt Saison“ und als Vorschläge beim Stöbern | `season.py`, `plan_weights` |
 | Wunschliste | Rezepte mit „Nächste Woche einplanen“: Gibt es für die nächste Woche schon einen Entwurf, kommt das Rezept sofort hinein, sonst in den nächsten Entwurf einer kommenden Woche, am passenden Thementag, als von Hand gewählt | `wishes`, `add_wish` |
 | Einplanen am Tag | Beim Übernehmen eines Web-Rezepts wählt die Familie selbst einen Tag der nächsten Woche; das Rezept steht dort wie von Hand gewählt. Gibt es noch keinen Plan, entsteht der Entwurf mit; ein Rückgängig nimmt beides zurück | `plan_on` |
@@ -58,10 +65,11 @@ Commit-Nachrichten; die Spalte „Code“ nennt, wo sie im Code heißen.
    neu, `nein` schließt es aus. Rückmeldungen überleben einen erneuten Import.
 7. Freie Tage (Feiertage aus `feiertage_land`, von Hand markierte Tage) bekommen kein Gericht.
 8. Bewertungen gewichten: gut = 1, mittel = 0, schlecht = −1, Faktor 1 + 0,6 × Mittelwert
-   (0,4 bis 1,6) auf die Wahrscheinlichkeit. „Nie wieder“ setzt die Rückmeldung `nein`; „gut“ für
+   (0,4 bis 1,6) auf die Wahrscheinlichkeit. Jede Mahlzeit zählt einmal: erst der Durchschnitt der
+   Personen, dann der über die Mahlzeiten. „Nie wieder“ setzt die Rückmeldung `nein`; „gut“ für
    ein Neu-Rezept setzt `ok`.
 9. Abneigungen (Einstellungen): Rezepte, deren Zutaten eine davon nennen, nur wenn zum Thema nichts
-   anderes übrig ist; der Grund steht in der Mahlzeit. Neu-Slot und KI-Ideen meiden sie ganz.
+   anderes übrig ist; der Grund steht in der Mahlzeit. Der Neu-Slot meidet sie ganz.
 10. Schnelle Tage: zuerst Rezepte bis 30 Minuten (`total_time`) oder mit Kategorie `Schnell`, sonst
     die normale Regel mit Grund. Ein Entwurf wählt den Tag beim Umschalten neu.
 11. Themenwechsel ersetzt das Thema eines Tages für eine Woche („Beliebig“ = jedes Mittagsgericht);
@@ -69,6 +77,8 @@ Commit-Nachrichten; die Spalte „Code“ nennt, wo sie im Code heißen.
 12. Von Hand gewählte Rezepte bleiben beim Neu-Würfeln stehen, mit ihrem Reste-Tag. Ein von Hand
     gewähltes Neu-Rezept füllt den Neu-Slot; der Slot-Tag bekommt dann ein normales Gericht.
 13. Ein Reste-Tag gehört zum Gericht des Mittagessens davor; ändert sich das, wird er normal geplant.
+    Auch ein Nachtrag mit einem anderen Gericht ändert es, solange der Reste-Tag nicht vorbei ist.
+    Die Portionen des Gerichts davor bleiben, wie sie sind; mehr stellt die Familie selbst ein.
 14. Gekocht ist, was in einem freigegebenen Plan steht (ohne Reste-Tage) oder nachgetragen wurde;
     ein Nachtrag ersetzt das geplante Gericht seines Tages (Cooldown, Rückblick, Kalender).
 15. Eine freigegebene Woche wird nicht neu gewürfelt (weder ganz noch ein Tag); ändern lässt sie
@@ -79,3 +89,11 @@ Commit-Nachrichten; die Spalte „Code“ nennt, wo sie im Code heißen.
 17. Wunschliste: Gewünschte Rezepte stehen im Entwurf einer kommenden Woche wie von Hand gewählt,
     am ersten freien Tag mit passendem Thema, sonst am ersten freien Tag; die laufende Woche lässt
     die Wunschliste in Ruhe.
+18. Allergien: Rezepte, deren Zutaten eine nennen, plant Tischlein nie, auch wenn sonst nichts übrig
+    ist; der Tag bleibt dann ohne Gericht. Von Hand und über die Wunschliste geht es, mit Hinweis.
+19. Muss weg: Rezepte, die etwas davon brauchen, kommen 6-mal so wahrscheinlich, bis ein Gericht der Woche
+    es verbraucht (nur Gerichte ab dem Tag des Eintrags zählen: Was davor übrig blieb, muss noch weg).
+20. Angebrochene Packungen: Teilt ein Rezept Verderbliches mit einem Gericht, das schon in der Woche
+    steht, kommt es 2-mal so wahrscheinlich.
+21. Tage, die nach einer Änderung des Wochenschemas kein Thema mehr haben, behalten in geplanten Wochen
+    ihr Gericht und ihr Thema und lassen sich ändern; erst „Woche neu planen“ folgt nur dem neuen Schema.

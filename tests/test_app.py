@@ -249,13 +249,14 @@ def test_new_pages_render_and_actions_work(client):
 
     page = client.get("/einstellungen", headers={"cf-access-authenticated-user-email": "julia@example.com"}).text
     assert "julia@example.com" in page
-    client.post("/einstellungen/personen", data={"name:julia@example.com": "Julia"})
+    member = client.app.state.service.family()[0]["id"]
+    client.post(f"/einstellungen/familie/{member}", data={"name": "Julia"})
     assert (
         "Angemeldet als <strong>Julia</strong>"
         in client.get("/", headers={"cf-access-authenticated-user-email": "julia@example.com"}).text
     )
 
-    assert "Kein LLM" in client.post("/ideen/erzeugen").text or client.get("/ideen").status_code == 200
+    assert client.get("/ideen").status_code == 200
     lists = [{"entity_id": "todo.zuhause", "name": "Zuhause"}, {"entity_id": "todo.ikea", "name": "Ikea"}]
     assert client.post("/api/bring/listen", json={"listen": lists}).json() == {"listen": 2}
     assert "Ikea" in client.get("/einstellungen").text
@@ -264,8 +265,6 @@ def test_new_pages_render_and_actions_work(client):
     assert client.get("/api/einkauf/aktuell/bring").json()["an"] is False  # no webhook here
     assert client.post("/api/einkauf/aktuell/bring").status_code == 409
     assert client.get("/api/bring/ziel").status_code == 404  # nothing comes back from Bring any more
-    assert client.post("/api/ideen/start").status_code == 400
-    assert client.get("/api/ideen/status").json()["laeuft"] is False
     assert client.get("/api/morgen").json()["datum"]
 
 
@@ -312,17 +311,6 @@ def test_approved_week_is_not_rolled_again_from_the_page(client):
     assert r.status_code == 400 and "Wieder bearbeiten" in r.json()["detail"]
     page = client.get("/?woche=naechste").text
     assert "Woche neu planen" not in page and "Wieder bearbeiten" in page
-
-
-def test_ideas_for_one_theme(client):
-    svc = client.app.state.service
-    assert client.post("/api/ideen/start", json={"thema": "Fisch"}).status_code == 400  # no LLM yet
-    svc.store.set_meta("llm_base_url", "u")
-    svc.store.set_meta("llm_api_key", "k")
-    svc.store.set_meta("llm_model", "m")
-    r = client.post("/api/ideen/start", json={"thema": "Kuchen"})
-    assert r.status_code == 400 and "Unbekanntes Thema" in r.json()["detail"]
-    assert "Ideen dazu" not in client.get("/ideen").text and "Ideen vom LLM" not in client.get("/ideen").text
 
 
 def test_api_keeps_an_approved_week_for_home_assistant(client):

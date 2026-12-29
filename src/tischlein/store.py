@@ -392,17 +392,71 @@ class Store:
 
     @_locked
     def set_rating(self, recipe_uid: str, day: date, verdict: str, person: str = "") -> None:
+        """One rating per meal and person; "" = nobody named (Home Assistant, at home without a login)."""
         with self.db:
             self.db.execute(
-                "INSERT INTO ratings VALUES (?, ?, ?, ?, ?) ON CONFLICT(recipe_uid, day) DO UPDATE SET "
-                "verdict = excluded.verdict, person = excluded.person, at = excluded.at",
-                (recipe_uid, day.isoformat(), verdict, person, datetime.now().isoformat(timespec="seconds")),
+                "INSERT INTO ratings (recipe_uid, day, person, verdict, at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(recipe_uid, day, person) DO UPDATE SET verdict = excluded.verdict, at = excluded.at",
+                (recipe_uid, day.isoformat(), person, verdict, datetime.now().isoformat(timespec="seconds")),
             )
 
     @_locked
     def ratings(self) -> list[dict]:
-        rows = self.db.execute("SELECT recipe_uid, day, verdict, person FROM ratings ORDER BY day").fetchall()
+        rows = self.db.execute(
+            "SELECT recipe_uid, day, verdict, person FROM ratings ORDER BY day, at, rowid"
+        ).fetchall()
         return [{"uid": u, "day": date.fromisoformat(d), "verdict": v, "person": p} for u, d, v, p in rows]
+
+    # Family --------------------------------------------------------------------
+
+    @_locked
+    def family(self) -> list[dict]:
+        """Everyone Tischlein knows: signed in through Cloudflare (with email) or added by hand."""
+        rows = self.db.execute(
+            "SELECT id, name, email, child, dislikes, allergies FROM family ORDER BY child, id"
+        ).fetchall()
+        return [
+            {"id": i, "name": n, "email": e or "", "child": bool(c), "dislikes": d, "allergies": a}
+            for i, n, e, c, d, a in rows
+        ]
+
+    @_locked
+    def add_member(self, name: str, email: str | None = None, child: bool = False) -> int:
+        with self.db:
+            cur = self.db.execute(
+                "INSERT INTO family (name, email, child) VALUES (?, ?, ?)", (name, email or None, int(child))
+            )
+        return cur.lastrowid
+
+    @_locked
+    def save_member(self, m: dict, was: str, now: str) -> None:
+        """Change a member; what they rated follows from the name shown before (`was`) to the new one."""
+        with self.db:
+            self.db.execute(
+                "UPDATE family SET name = ?, child = ?, dislikes = ?, allergies = ? WHERE id = ?",
+                (m["name"], int(m["child"]), m["dislikes"], m["allergies"], m["id"]),
+            )
+            if was != now:
+                self.db.execute("UPDATE OR IGNORE ratings SET person = ? WHERE person = ?", (now, was))
+
+    @_locked
+    def remove_member(self, member_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM family WHERE id = ?", (member_id,))
+
+    # Preparation -----------------------------------------------------------------
+
+    @_locked
+    def set_prep_done(self, day: date, task: str, on: bool) -> None:
+        with self.db:
+            if on:
+                self.db.execute("INSERT OR IGNORE INTO prep_done (day, task) VALUES (?, ?)", (day.isoformat(), task))
+            else:
+                self.db.execute("DELETE FROM prep_done WHERE day = ? AND task = ?", (day.isoformat(), task))
+
+    @_locked
+    def prep_done(self, day: date) -> set[str]:
+        return {t for (t,) in self.db.execute("SELECT task FROM prep_done WHERE day = ?", (day.isoformat(),))}
 
     # Shopping list -----------------------------------------------------------
 
@@ -564,39 +618,6 @@ class Store:
                 "INSERT INTO bring_sent (week_start, name, menge) VALUES (?, ?, ?)",
                 [(ws, n, m) for n, m in sent.items()],
             )
-
-    # Ideas -------------------------------------------------------------------
-
-    @_locked
-    def add_ideas(self, ideas: list[dict]) -> None:
-        now = datetime.now().isoformat(timespec="seconds")
-        with self.db:
-            self.db.executemany(
-                "INSERT INTO ideas (created, data) VALUES (?, ?)",
-                [(now, json.dumps(i, ensure_ascii=False)) for i in ideas],
-            )
-
-    @_locked
-    def ideas(self, status: str = "neu") -> list[dict]:
-        rows = self.db.execute(
-            "SELECT id, created, data, status, paprika_uid FROM ideas WHERE status = ? ORDER BY id DESC", (status,)
-        ).fetchall()
-        return [{"id": i, "created": c, "status": s, "paprika_uid": p, **json.loads(d)} for i, c, d, s, p in rows]
-
-    @_locked
-    def idea(self, idea_id: int) -> dict | None:
-        row = self.db.execute(
-            "SELECT id, created, data, status, paprika_uid FROM ideas WHERE id = ?", (idea_id,)
-        ).fetchone()
-        if not row:
-            return None
-        i, c, d, s, p = row
-        return {"id": i, "created": c, "status": s, "paprika_uid": p, **json.loads(d)}
-
-    @_locked
-    def set_idea_status(self, idea_id: int, status: str, paprika_uid: str = "") -> None:
-        with self.db:
-            self.db.execute("UPDATE ideas SET status = ?, paprika_uid = ? WHERE id = ?", (status, paprika_uid, idea_id))
 
     @_locked
     def set_feedback(self, recipe_uid: str, verdict: Verdict) -> None:

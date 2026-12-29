@@ -15,13 +15,16 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import paprika
-from .config import WEEKDAY_NAMES
+from .config import WEEKDAY_NAMES, WEEKDAYS
 from .llm import LLMError
 from .models import WeekPlan
 from .paprika_sync import PaprikaError
@@ -29,6 +32,7 @@ from .planner import week_start_of
 from .service import Tischlein, from_env
 from .views import (
     FREE_REASONS,
+    VERDICT_LABELS,
     changelog_view,
     choose_view,
     cook_view,
@@ -38,6 +42,7 @@ from .views import (
     review_view,
     settings_view,
     shopping_view,
+    svc_photos,
     web_view,
     week_view,
 )
@@ -46,6 +51,7 @@ HERE = Path(__file__).parent
 # Set by the release build (Docker build arg); local runs show the package version.
 VERSION = os.environ.get("TISCHLEIN_VERSION") or package_version("tischlein")
 TEMPLATES = Jinja2Templates(directory=HERE / "templates")
+INTRO_COOKIE = "tischlein_einfuehrung"  # set once the first-steps card on the week is closed
 _ASSET_MARKS: dict[str, tuple[int, str]] = {}  # file name -> (changed at, mark of its content)
 
 
@@ -74,8 +80,10 @@ class BringLists(BaseModel):
     listen: list[dict]
 
 
-class IdeasStart(BaseModel):
-    thema: str = ""
+class PrepIn(BaseModel):
+    datum: date
+    aufgabe: str
+    erledigt: bool = True
 
 
 class WebAccept(BaseModel):
@@ -108,9 +116,12 @@ class TagEdit(BaseModel):
     entfernen: list[str] = []
 
 
-def _plan_json(plan: WeekPlan | None) -> dict:
+def _plan_json(service: Tischlein, plan: WeekPlan | None) -> dict:
+    """A week for Home Assistant and other clients, as eaten."""
     if plan is None:
         return {"status": "kein_plan", "mahlzeiten": []}
+    portions = service.week_servings(plan.week_start)
+    photos = svc_photos(service)
     return {
         "woche": plan.week_start.isoformat(),
         "status": plan.status,
@@ -123,9 +134,54 @@ def _plan_json(plan: WeekPlan | None) -> dict:
                 "neu": m.is_new,
                 "hinweis": m.reason,
                 "rezept_uid": m.recipe_uid,
+                "frei": m.skipped,
+                "reste": m.leftovers,
+                "von_hand": m.chosen,
+                "nachgetragen": m.logged,
+                "portionen": portions[m.day]["servings"] if m.day in portions and not m.logged else None,
+                "bild": photo_path(m.recipe_uid) if m.recipe_uid in photos else None,
+                "link": f"/kochen/{m.day.isoformat()}" if m.recipe_uid and not m.skipped else None,
             }
             for m in plan.meals
         ],
+    }
+
+
+def photo_path(uid: str) -> str:
+    return f"/bilder/{quote(uid)}.jpg"
+
+
+def schedule_from_form(form) -> dict:
+    """The settings form of the weekly schedule in the shape of tischlein.toml."""
+
+    def text(key: str) -> str:
+        return str(form.get(key, "")).strip()
+
+    def weekly(key: str) -> str:
+        return f"{text(key + '_tag')} {text(key)}" if text(key + "_tag") and text(key) else ""
+
+    def number(key: str, label: str) -> int:
+        try:
+            return int(text(key))
+        except ValueError:
+            raise ValueError(f"{label}: Bitte eine Zahl eintragen.") from None
+
+    return {
+        "tage": [{"tag": d, "thema": text(f"thema_{d}")} for d in WEEKDAYS if text(f"thema_{d}")],
+        "plan": {
+            "weitere_themen": Tischlein.words(text("weitere_themen")),
+            "neu_slot": text("neu_slot"),
+            "cooldown_wochen": number("cooldown", "Pause"),
+            "portionen": number("portionen", "Portionen"),
+        },
+        "einkauf": {"vorrat": Tischlein.words(text("vorrat"))},
+        "erinnerung": {
+            "uhrzeit": text("uhrzeit"),
+            "morgens": text("morgens"),
+            "bewertung": text("bewertung"),
+            "entwurf": weekly("entwurf"),
+            "freigabe": weekly("freigabe"),
+        },
     }
 
 
@@ -147,6 +203,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     app.state.service = service
     TEMPLATES.env.globals["version"] = VERSION
     TEMPLATES.env.globals["asset"] = asset
+    TEMPLATES.env.globals["verdict_labels"] = VERDICT_LABELS  # one wording for ratings on every page
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     def week(which: str) -> date:
@@ -177,6 +234,28 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         ctx = {"proposal_count": service.proposal_count(), **ctx}
         return TEMPLATES.TemplateResponse(request, template, {**ctx, "person": person})
 
+    def wants_page(request: Request) -> bool:
+        """A browser opening a page; scripts, stay.js and Home Assistant ask for "*/*" or JSON."""
+        return "text/html" in request.headers.get("accept", "") and not request.url.path.startswith("/api/")
+
+    def error_page(request: Request, status: int, text: str):
+        page = render(request, "fehler.html", {"status": status, "text": text, "nav": ""})
+        page.status_code = status
+        return page
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        if not wants_page(request):
+            return await http_exception_handler(request, exc)
+        known = {"Not Found": "Diese Seite gibt es nicht.", "Method Not Allowed": "Diese Seite gibt es so nicht."}
+        return error_page(request, exc.status_code, known.get(str(exc.detail), str(exc.detail)))
+
+    @app.exception_handler(RequestValidationError)
+    async def input_error(request: Request, exc: RequestValidationError):
+        if not wants_page(request):
+            return await request_validation_exception_handler(request, exc)
+        return error_page(request, 422, "In der Adresse oder im Formular stimmt etwas nicht.")
+
     def person_of(request: Request) -> str:
         email = request.headers.get("cf-access-authenticated-user-email")
         return service.person_name(email) if email else ""
@@ -184,7 +263,18 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, woche: str | None = None, meldung: str = "", gelernt: str = ""):
         v = week_view(service, woche, today(), toast=meldung, learned=gelernt)
-        return render(request, "woche.html", {"v": v, "nav": "woche", "free_reasons": FREE_REASONS})
+        ctx = {"v": v, "nav": "woche", "free_reasons": FREE_REASONS, "intro": INTRO_COOKIE not in request.cookies}
+        return render(request, "woche.html", ctx)
+
+    @app.post("/einfuehrung/schliessen")
+    def intro_close(woche: str | None = Form(None)):
+        r = back(woche)
+        r.set_cookie(INTRO_COOKIE, "1", max_age=400 * 86400, httponly=True, samesite="lax")
+        return r
+
+    @app.get("/hilfe", response_class=HTMLResponse)
+    def help_page(request: Request):
+        return render(request, "hilfe.html", {"c": service.config, "nav": "einstellungen"})
 
     @app.get("/rezepte", response_class=HTMLResponse)
     def recipes_page(request: Request, hinweis: str | None = None):
@@ -240,7 +330,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         return back(woche)
 
     def settings_page(request: Request, **extra):
-        v = settings_view(service, str(request.base_url).rstrip("/"))
+        v = settings_view(service, base_of(request))
         return render(request, "einstellungen.html", {"v": v, "nav": "einstellungen", **extra})
 
     @app.get("/einstellungen", response_class=HTMLResponse)
@@ -269,11 +359,54 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         service.clear_llm()
         return RedirectResponse("/einstellungen?ok=llm-weg#llm", status_code=303)
 
-    @app.post("/einstellungen/personen")
-    async def settings_people(request: Request):
+    @app.post("/einstellungen/familie", response_class=HTMLResponse)
+    def settings_member_add(request: Request, name: str = Form(""), kind: int = Form(0)):
+        try:
+            service.add_member(name, bool(kind))
+        except ValueError as e:
+            return settings_page(request, family_error=str(e))
+        return RedirectResponse("/einstellungen?ok=familie#familie", status_code=303)
+
+    @app.post("/einstellungen/familie/{member_id}", response_class=HTMLResponse)
+    def settings_member(
+        request: Request,
+        member_id: int,
+        name: str = Form(""),
+        kind: int = Form(0),
+        abneigungen: str = Form(""),
+        allergien: str = Form(""),
+    ):
+        try:
+            service.save_member(member_id, name, bool(kind), abneigungen, allergien)
+        except KeyError as e:
+            raise HTTPException(404, e.args[0]) from e
+        except ValueError as e:
+            return settings_page(request, family_error=str(e), family_open=member_id)
+        return RedirectResponse("/einstellungen?ok=familie#familie", status_code=303)
+
+    @app.post("/einstellungen/familie/{member_id}/entfernen")
+    def settings_member_remove(member_id: int):
+        service.remove_member(member_id)
+        return RedirectResponse("/einstellungen?ok=familie#familie", status_code=303)
+
+    @app.post("/einstellungen/wochenschema", response_class=HTMLResponse)
+    async def settings_schedule(request: Request):
         form = await request.form()
-        service.save_people({k.removeprefix("name:"): str(v) for k, v in form.items() if k.startswith("name:")})
-        return RedirectResponse("/einstellungen?ok=personen#personen", status_code=303)
+        try:
+            service.save_schedule(schedule_from_form(form))
+        except ValueError as e:
+            return settings_page(request, schedule_error=str(e))
+        return RedirectResponse("/einstellungen?ok=wochenschema#wochenschema", status_code=303)
+
+    @app.post("/einstellungen/wochenschema/zurueck")
+    def settings_schedule_reset():
+        service.reset_schedule()
+        return RedirectResponse("/einstellungen?ok=wochenschema-zurueck#wochenschema", status_code=303)
+
+    @app.post("/einstellungen/paprika-plan")
+    def settings_paprika_plan(an: int = Form(0)):
+        service.set_paprika_plan(bool(an))
+        return RedirectResponse("/einstellungen?ok=paprika-plan#paprika-plan", status_code=303)
 
     @app.post("/einstellungen/bring")
     def settings_bring(liste: str = Form("")):
@@ -317,7 +450,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     @app.get("/kochen/{day}", response_class=HTMLResponse)
     def cook_page(request: Request, day: date):
         try:
-            v = cook_view(service, day)
+            v = cook_view(service, day, today())
         except KeyError as e:
             raise HTTPException(404, e.args[0]) from e
         return render(request, "kochen.html", {"v": v, "nav": "woche"})
@@ -387,15 +520,45 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         tag: date = Form(...),
         urteil: str = Form(...),
         woche: str | None = Form(None),
+        fuer: int | None = Form(None),
+        zurueck: str = Form(""),
     ):
-        try:
-            learned = service.rate(rezept_uid, tag, urteil, person_of(request))
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
+        """`fuer`: the family member whose rating this is; without it whoever is signed in."""
+        person = person_of(request)
+        if fuer is not None:
+            person = next((m["shown"] for m in service.family() if m["id"] == fuer), "")
+            if not person:
+                raise HTTPException(404, "Diese Person gibt es nicht mehr.")
+        learned = guard(service.rate, rezept_uid, tag, urteil, person)
+        if zurueck.startswith("/rueckblick"):
+            return RedirectResponse(zurueck, status_code=303)
         r = back(woche)
         if learned:  # say so, with a way back
             r.headers["location"] += ("&" if "?" in r.headers["location"] else "?") + f"gelernt={quote(rezept_uid)}"
         return r
+
+    # Muss weg, preparation -----------------------------------------------------------
+
+    @app.post("/muss-weg")
+    def ui_use_up(zutat: str = Form(""), woche: str | None = Form(None)):
+        guard(service.add_use_up, zutat)
+        return back(woche)
+
+    @app.post("/muss-weg/entfernen")
+    def ui_use_up_remove(zutat: str = Form(...), woche: str | None = Form(None)):
+        service.remove_use_up(zutat)
+        return back(woche)
+
+    @app.post("/vorbereitung")
+    def ui_prep(tag: date = Form(...), aufgabe: str = Form(...), an: int = Form(1), woche: str | None = Form(None)):
+        guard(service.set_prep_done, tag, aufgabe, bool(an))
+        return back(woche)
+
+    @app.post("/api/vorbereitung")
+    def api_prep(body: PrepIn):
+        """„Erledigt“ from the notification: ticks off a preparation (datum and aufgabe from the message)."""
+        guard(service.set_prep_done, body.datum, body.aufgabe, body.erledigt)
+        return {"ok": True}
 
     # Shopping list ---------------------------------------------------------------
 
@@ -469,7 +632,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     def api_shopping_delete(item_id: int):
         return {"ok": True, "eintraege": service.delete_item(item_id)}
 
-    # Ideas -------------------------------------------------------------------------
+    # Neues finden -------------------------------------------------------------------------
 
     @app.get("/ideen", response_class=HTMLResponse)
     def ideas_page(request: Request, hinweis: str | None = None, suche: str = "", quelle: str = ""):
@@ -477,41 +640,6 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
             return RedirectResponse(f"/rezept-holen?text={quote(suche.strip())}", status_code=303)
         v = ideas_view(service, suche, today(), quelle)
         return render(request, "ideen.html", {"v": v, "nav": "ideen", "hinweis": hinweis})
-
-    @app.post("/ideen/erzeugen")
-    def ideas_generate(thema: str = Form("")):
-        try:
-            n = service.generate_ideas(3 if thema else 6, theme=thema or None)
-        except LLMError as e:
-            return RedirectResponse(f"/ideen?hinweis={quote(str(e))}", status_code=303)
-        msg = "" if n else "Das Modell hat keine brauchbaren Vorschläge geliefert. Bitte noch einmal versuchen."
-        return RedirectResponse("/ideen" + (f"?hinweis={quote(msg)}" if msg else ""), status_code=303)
-
-    @app.post("/api/ideen/start")
-    def api_ideas_start(body: IdeasStart | None = None):
-        theme = body.thema if body else ""
-        try:
-            return service.start_ideas(3 if theme else 6, theme or None)
-        except LLMError as e:
-            raise HTTPException(400, str(e)) from e
-
-    @app.get("/api/ideen/status")
-    def api_ideas_status():
-        return service.ideas_status()
-
-    @app.post("/ideen/{idea_id}/uebernehmen")
-    def ideas_accept(idea_id: int):
-        try:
-            recipe = service.accept_idea(idea_id)
-        except (KeyError, PaprikaError) as e:
-            text = e.args[0] if isinstance(e, KeyError) else str(e)
-            return RedirectResponse(f"/ideen?hinweis={quote(text)}", status_code=303)
-        return RedirectResponse(f"/rezepte?rezept={quote(recipe.uid)}", status_code=303)
-
-    @app.post("/ideen/{idea_id}/verwerfen")
-    def ideas_dismiss(idea_id: int):
-        service.dismiss_idea(idea_id)
-        return RedirectResponse("/ideen", status_code=303)
 
     # Web-Rezepte -------------------------------------------------------------------
 
@@ -574,9 +702,15 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         return RedirectResponse("/einstellungen?ok=getrennt", status_code=303)
 
     @app.post("/einstellungen/kalender", response_class=HTMLResponse)
-    def settings_calendar(request: Request, name: str = Form(""), uhrzeit: str = Form(""), minuten: int = Form(45)):
+    def settings_calendar(
+        request: Request,
+        name: str = Form(""),
+        uhrzeit: str = Form(""),
+        minuten: int = Form(45),
+        vorbereitung: int = Form(0),
+    ):
         try:
-            service.save_calendar_settings(name, uhrzeit, minuten)
+            service.save_calendar_settings(name, uhrzeit, minuten, bool(vorbereitung))
         except ValueError as e:
             return settings_page(request, calendar_error=str(e))
         return RedirectResponse("/einstellungen?ok=kalender#kalender", status_code=303)
@@ -615,6 +749,14 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
             raise HTTPException(400, "Status: entwurf oder freigegeben")
         guard(service.set_status, week(which), status, person_of(request))
         return back(which, week(which))
+
+    @app.post("/plaene/{which}/paprika-plan")
+    def ui_paprika_plan(which: str):
+        try:
+            guard(service.send_to_paprika_plan, week(which))
+        except PaprikaError as e:
+            raise HTTPException(409, f"Paprika hat den Plan nicht angenommen: {e}") from e
+        return back(which)
 
     @app.post("/rueckmeldung")
     def ui_feedback(rezept_uid: str = Form(...), urteil: str = Form(...), woche: str | None = Form(None)):
@@ -692,7 +834,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     @app.get("/api/plan")
     def api_plan(woche: str = "aktuell"):
         # as eaten: a Nachtrag replaces the planned dish of its day, as in calendar and /api/heute
-        return _plan_json(service.eaten_plan(week(woche)))
+        return _plan_json(service, service.eaten_plan(week(woche)))
 
     @app.post("/api/bewertung")
     def api_rate(body: RatingIn):
@@ -704,7 +846,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
         """„Freigeben“ from the notification: approves the draft of that week."""
         # no "… hat freigegeben" to everyone: Home Assistant clears the notification on all phones
         plan = guard(service.set_status, week_start_of(body.woche), "freigegeben", body.von, notify=False)
-        return _plan_json(plan)
+        return _plan_json(service, plan)
 
     @app.post("/api/sync/start")
     def api_sync_start():
@@ -728,30 +870,38 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     def api_generate(which: str):
         sync_error = service.try_sync_paprika()
         try:
-            body = _plan_json(service.generate(week(which), notify=True))
+            body = _plan_json(service, service.generate(week(which), notify=True))
         except ValueError as e:  # approved: Home Assistant gets the plan as it stands, not an error
-            body = {**_plan_json(service.store.plan(week(which))), "hinweis": str(e)}
+            body = {**_plan_json(service, service.store.plan(week(which))), "hinweis": str(e)}
         if sync_error:
             body["sync_fehler"] = sync_error
         return body
 
+    def day_json(day: date) -> dict:
+        info = service.day_info(day)
+        uid = info.get("rezept_uid")
+        return {**info, "bild": photo_path(uid) if uid and uid in svc_photos(service) else None}
+
     @app.get("/api/heute")
     def api_today():
-        return service.day_info(today())
+        return day_json(today())
 
     @app.get("/api/morgen")
     def api_tomorrow():
-        return service.day_info(today() + timedelta(days=1))
+        return day_json(today() + timedelta(days=1))
+
+    def base_of(request: Request) -> str:
+        return str(request.base_url).rstrip("/")
 
     @app.get("/kalender.ics")
-    def calendar():
-        return Response(service.calendar_ics(), media_type="text/calendar; charset=utf-8")
+    def calendar(request: Request):
+        return Response(service.calendar_ics(base_of(request), today()), media_type="text/calendar; charset=utf-8")
 
     @app.get("/kalender/{token}.ics")
-    def calendar_secret(token: str):
+    def calendar_secret(request: Request, token: str):
         if not secrets.compare_digest(token, service.calendar_settings()["token"]):
             raise HTTPException(404, "Unbekannter Kalender-Link")
-        return Response(service.calendar_ics(), media_type="text/calendar; charset=utf-8")
+        return Response(service.calendar_ics(base_of(request), today()), media_type="text/calendar; charset=utf-8")
 
     @app.get("/sw.js")
     def service_worker():

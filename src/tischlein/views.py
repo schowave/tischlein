@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import changelog, season, shopping, webrecipe
-from .config import WEEKDAY_NAMES
+from .config import WEEKDAY_NAMES, WEEKDAYS
 from .models import Recipe, WeekPlan, with_cooked
 from .planner import is_lunch, week_start_of
 from .service import Tischlein
@@ -28,6 +28,10 @@ MONTHS = [
 ]
 
 
+# one wording for a rating everywhere: buttons, week, Rückblick
+VERDICT_LABELS = {"gut": "Gut", "mittel": "Ging so", "schlecht": "Kam nicht an", "nie": "Nie wieder"}
+
+
 def long_date(d: date) -> str:
     return f"{WEEKDAY_NAMES[d.weekday()]}, {d.day}. {MONTHS[d.month - 1]}"
 
@@ -36,6 +40,12 @@ def span(start: date, end: date) -> str:
     if start.month == end.month:
         return f"{start.day}.–{end.day}. {MONTHS[end.month - 1]}"
     return f"{start.day}. {MONTHS[start.month - 1]} – {end.day}. {MONTHS[end.month - 1]}"
+
+
+def week_span(start: date, plan: WeekPlan | None) -> str:
+    """Monday to Friday, or longer when the plan has a weekend day."""
+    days = [m.day for m in plan.meals if m.recipe_uid or m.skipped] if plan else []
+    return span(start, max([start + timedelta(days=4), *days]))
 
 
 def is_kid_ok(svc: Tischlein, r: Recipe | None, feedback: dict) -> bool:
@@ -77,7 +87,7 @@ def _hero(svc: Tischlein, plans: dict, today: date, recipes: dict, feedback: dic
     """The dish the family asks about first: today's, or the next one planned, plus what to prepare.
 
     Meals with a recipe count even on a skip day, as in the week grid and day_info; free days are
-    meals marked skipped. Preparation is shown only for the day before the dish it belongs to.
+    meals marked skipped. Preparation is what is due today, whichever dish it is for (prep_due).
     """
     upcoming = sorted(
         ((m, p) for p in plans.values() if p for m in p.meals if m.recipe_uid and not m.skipped and m.day >= today),
@@ -95,28 +105,31 @@ def _hero(svc: Tischlein, plans: dict, today: date, recipes: dict, feedback: dic
         headline = f"{WEEKDAY_NAMES[meal.day.weekday()]} gibt’s {meal.name}."
     else:
         headline = f"Am {long_date(meal.day)} gibt’s {meal.name}."
-    # preparation belongs to the evening before: tomorrow's dish, whether or not it is the hero
-    prep, prep_for = [], None
-    nxt = next((m for m, _ in upcoming if m.day == tomorrow), None)
-    if nxt:
-        prep = svc.day_info(tomorrow)["vorbereitung"]
-        prep_for = nxt.name if nxt is not meal else None
+    groups: list[dict] = []
+    for t in svc.prep_due(today):
+        if not groups or groups[-1]["day"] != t["day"]:
+            ahead = (t["day"] - today).days
+            when = {0: "heute Mittag", 1: "morgen"}.get(ahead, WEEKDAY_NAMES[t["day"].weekday()])
+            groups.append(
+                {"day": t["day"], "when": when, "dish": t["dish"] if t["day"] != meal.day else "", "tasks": []}
+            )
+        groups[-1]["tasks"].append(t)
     raw = svc.store.raw_recipe(meal.recipe_uid)
     return {
         "meal": meal,
         "headline": headline,
         "date": long_date(meal.day),
         "draft": plan.status != "freigegeben",
-        "prep": prep,
-        "tomorrow": prep_for,
+        "prep": groups,
         "photo": meal.recipe_uid in svc_photos(svc),
         "kid_ok": is_kid_ok(svc, recipes.get(meal.recipe_uid), feedback),
         "time": ((raw[1] if raw else {}).get("total_time") or "").strip(),
     }
 
 
-def cook_view(svc: Tischlein, day: date) -> dict:
+def cook_view(svc: Tischlein, day: date, today: date | None = None) -> dict:
     """The dish of `day` for cooking: ingredients scaled to the planned portions, steps, photo."""
+    today = today or date.today()
     plan = svc.eaten_plan(week_start_of(day))
     meal = next((m for m in plan.meals if m.day == day and m.recipe_uid and not m.skipped), None) if plan else None
     if meal is None:
@@ -143,8 +156,27 @@ def cook_view(svc: Tischlein, day: date) -> dict:
         "time": (raw.get("total_time") or "").strip(),
         "photo": meal.recipe_uid in svc_photos(svc),
         "prep": svc.day_info(day).get("vorbereitung", []),
-        "back": "/?woche=naechste" if week_start_of(day) > week_start_of(date.today()) else "/",
+        "allergy": svc.allergies_in(meal.recipe_uid),
+        "notes": [x.strip() for x in (raw.get("notes") or "").splitlines() if x.strip()],
+        "nutrition": [x.strip() for x in (raw.get("nutritional_info") or "").splitlines() if x.strip()],
+        "can_rate": day <= today
+        and not meal.leftovers
+        and svc.store.feedback().get(meal.recipe_uid) != "nein"
+        and not any(r["uid"] == meal.recipe_uid and r["day"] == day for r in svc.store.ratings()),
+        "back": "/?woche=naechste" if week_start_of(day) > week_start_of(today) else "/",
     }
+
+
+def _why(svc: Tischlein, uid: str, day: date, last: dict, ratings: list[dict]) -> str:
+    """A good reason for a dish from the rotation: "Kam gut an, zuletzt vor 5 Wochen"."""
+    parts = []
+    if svc.verdict([r for r in ratings if r["uid"] == uid and r["day"] < day]) == "gut":
+        parts.append("kam gut an")
+    if uid in last:
+        weeks = (day - last[uid]).days // 7
+        parts.append(f"zuletzt vor {weeks} {'Woche' if weeks == 1 else 'Wochen'}" if weeks else "zuletzt diese Woche")
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:]
 
 
 def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", learned: str = "") -> dict:
@@ -161,14 +193,23 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
     portions = svc.week_servings(start)
     quick = svc.store.quickdays(start, start + timedelta(days=6))
     skip = svc.skip_map(start)
-    ratings = {(r["uid"], r["day"]): r for r in svc.store.ratings()}
+    ratings = svc.store.ratings()
+    votes = svc.votes(start, start + timedelta(days=6))
+    family = svc.family()
+    notes = svc.use_notes(shown) if shown else {}
+    last = svc.store.last_cooked(max(start, today))
     raw = svc.store.plan(start)  # as planned, without Nachträge
     changed_themes = svc.store.themedays(start, start + timedelta(days=6))
-    plan_days = [start + timedelta(days=rule.weekday) for rule in cfg.days]
+    # days of the weekly schedule, and those planned under an earlier one: they stay with their dish
+    themes = {start + timedelta(days=rule.weekday): rule.theme for rule in cfg.days}
+    scheduled = set(themes)
+    for m in raw.meals if raw else []:
+        themes.setdefault(m.day, m.theme)
+    plan_days = sorted(themes)
+    end = max([start + timedelta(days=4), *plan_days])
     shown_draft = bool(raw and raw.status == "entwurf")
     days = []
-    for rule in cfg.days:
-        d = start + timedelta(days=rule.weekday)
+    for d in plan_days:
         meal = by_day.get(d)
         r = recipes.get(meal.recipe_uid) if meal and meal.recipe_uid else None
         planned = next((m for m in raw.meals if m.day == d), None) if raw else None
@@ -178,17 +219,24 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
         # the theme explains what the planner rolled; next to the family's own choice it only confuses
         own = bool(meal and (meal.chosen or meal.logged or meal.reason.startswith("Verschoben von")))
         in_season = svc.season_of(d.month).get(meal.recipe_uid, ([], []))[0] if meal and meal.recipe_uid else []
+        day_votes = votes.get((meal.recipe_uid, d), []) if meal and meal.recipe_uid else []
+        by_person = {x["person"]: x["verdict"] for x in day_votes}
+        plain = not meal or not meal.reason or "Kinder-OK" in meal.reason
+        rotation = bool(meal and meal.recipe_uid and plain and not own and not meal.is_new and not meal.leftovers)
         days.append(
             {
                 "date": d,
                 "weekday": WEEKDAY_NAMES[d.weekday()],
                 "short": f"{d.day}.{d.month}.",
-                "theme": changed_themes.get(d, rule.theme),
+                "theme": changed_themes.get(d, themes[d]),
                 "theme_changed": d in changed_themes,
                 "show_theme": not own,
                 "season": ", ".join(in_season) if meal and not meal.leftovers and not meal.skipped else "",
                 "themes": svc.theme_choices(),
                 "past": d < today,
+                "why": _why(svc, meal.recipe_uid, d, last, ratings) if rotation else "",
+                "use_note": notes.get(d, ""),
+                "allergy": svc.allergies_in(meal.recipe_uid) if meal and not meal.skipped else "",
                 "logged": bool(meal and meal.logged),
                 "leftovers": bool(meal and meal.leftovers),
                 "can_move": movable,
@@ -203,7 +251,12 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
                 # Anderes Gericht is through the theme: the card points on to Rezept wählen
                 "swap_done": d >= today and svc.swap_round_done(d),
                 "can_theme": bool(
-                    d >= today and planned and not planned.skipped and not planned.leftovers and not logged
+                    d >= today
+                    and d in scheduled
+                    and planned
+                    and not planned.skipped
+                    and not planned.leftovers
+                    and not logged
                 ),
                 "can_leftovers": bool(
                     planned
@@ -229,7 +282,12 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
                 "free_reason": (meal.reason if meal and meal.skipped else skip.get(d, "")),
                 "is_holiday": skip.get(d, "").startswith("Feiertag"),
                 "can_rate": bool(meal and meal.recipe_uid and not meal.skipped and not meal.leftovers and d <= today),
-                "rating": ratings.get((meal.recipe_uid, d)) if meal and meal.recipe_uid else None,
+                "rating": svc.verdict(day_votes),
+                "divided": len({x["verdict"] for x in day_votes}) > 1,
+                # one line per person, once there is more than one to ask
+                "people": [{"id": m["id"], "name": m["shown"], "verdict": by_person.get(m["shown"])} for m in family]
+                if len(family) > 1
+                else [],
                 "has_photo": bool(meal and meal.recipe_uid and meal.recipe_uid in svc_photos(svc)),
                 "portions": portions.get(d),
                 "quick": d in quick,
@@ -247,13 +305,13 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
         hero["draft"] = False  # the finding line below already says this plan waits for approval
 
     if not shown:
-        finding = f"Für {span(start, start + timedelta(days=4))} gibt es noch keinen Plan."
+        finding = f"Für {span(start, end)} gibt es noch keinen Plan."
     elif shown.status == "entwurf":
-        finding = f"Der Plan für {span(start, start + timedelta(days=4))} wartet auf eure Freigabe."
+        finding = f"Der Plan für {span(start, end)} wartet auf eure Freigabe."
     elif kid_in_plan == 0 and planned:
         finding = "Kein Gericht im Plan ist als Kinder-OK markiert."
     else:
-        finding = f"Der Plan für {span(start, start + timedelta(days=4))} steht im Kalender."
+        finding = f"Der Plan für {span(start, end)} steht im Kalender."
     if shown and planned and kid_in_plan == 0 and shown.status == "entwurf":
         finding += " Keines der Gerichte ist bisher Kinder-OK."
 
@@ -263,7 +321,7 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
         "plan": shown,
         "days": days,
         "extras": [{"day": WEEKDAY_NAMES[m.day.weekday()], "date": m.day, "name": m.name} for m in extras],
-        "range": span(start, start + timedelta(days=4)),
+        "range": span(start, end),
         "hero": hero,
         "today_line": long_date(today),
         "finding": finding,
@@ -272,6 +330,8 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
         # a rating just made this dish Kinder-OK: say so, with a way back
         "learned": recipes.get(learned) if learned and feedback.get(learned) == "ok" else None,
         "wishes": svc.wishes(),
+        "use_up": _use_up(svc, shown, today),
+        "paprika_plan": svc.paprika_plan_status(start),
         "new_tag": cfg.new_tag,
         "kid_tag": cfg.kid_tag,
         "sync_enabled": svc.paprika is not None,
@@ -280,6 +340,18 @@ def week_view(svc: Tischlein, which: str | None, today: date, toast: str = "", l
         "sync_error": svc.store.meta("last_sync_error"),
         "recipe_count": len(recipes),
     }
+
+
+def _use_up(svc: Tischlein, plan: WeekPlan | None, today: date) -> list[dict]:
+    """„Muss weg“: every entry with the day of this week that uses it, if one does."""
+    hits, added = svc.use_up_hits(), svc.use_up_since()
+    meals = [m for m in plan.meals if m.recipe_uid and not m.skipped and not m.leftovers] if plan else []
+    out = []
+    for word in svc.use_up(today):
+        since = added.get(word, today)  # an earlier dish left it over
+        day = next((m.day for m in meals if m.day >= since and word in hits.get(m.recipe_uid, ())), None)
+        out.append({"word": word, "day": WEEKDAY_NAMES[day.weekday()] if day else ""})
+    return out
 
 
 def recipes_view(svc: Tischlein) -> dict:
@@ -340,8 +412,14 @@ def settings_view(svc: Tischlein, base_url: str) -> dict:
     return {
         "account": svc.paprika_account(),
         "llm": svc.llm_settings(),
-        "people": svc.people(),
-        "dislikes": ", ".join(svc.dislikes()),
+        "family": svc.family(),
+        "allergies": svc.allergies(),
+        "allergic": len(svc.allergy_hits()),
+        "unreadable": len(svc.unreadable_uids()) if svc.allergies() else 0,
+        "schedule": _schedule(svc),
+        "paprika_plan": svc.paprika_plan_on(),
+        "dislikes": ", ".join(svc.family_dislikes()),
+        "all_dislikes": svc.dislikes(),
         "bring_lists": svc.bring_lists(),
         "bring_list": svc.bring_list(),
         "ha": bool(svc.webhook_url),
@@ -363,7 +441,36 @@ def settings_view(svc: Tischlein, base_url: str) -> dict:
     }
 
 
-FREE_REASONS = ["Urlaub", "Auswärts essen", "Kita / Schule", "Reste vom Vortag", "Kein Mittagessen"]
+def _schedule(svc: Tischlein) -> dict:
+    """The weekly schedule as the settings form shows it."""
+    cfg = svc.config
+    by_day = {d.weekday: d.theme for d in cfg.days}
+    known = {c.casefold() for c in svc.categories()}
+
+    def weekly(when: tuple[int, str] | None) -> dict:
+        return {"day": when[0] if when else None, "clock": when[1] if when else ""}
+
+    return {
+        "days": [
+            {"key": key, "n": n, "label": WEEKDAY_NAMES[n], "theme": by_day.get(n, "")} for key, n in WEEKDAYS.items()
+        ],
+        "extra": ", ".join(cfg.extra_themes),
+        "new_slot": cfg.new_slot,
+        "cooldown": cfg.cooldown_weeks,
+        "portions": cfg.portions,
+        "pantry": ", ".join(cfg.pantry),
+        "reminder": cfg.reminder_time,
+        "morning": cfg.morning_time,
+        "rating": cfg.rating_time,
+        "draft": weekly(cfg.draft_time),
+        "approve": weekly(cfg.approve_time),
+        "changed": svc.schedule_changed(),
+        "categories": svc.categories(),
+        "missing": [t for t in cfg.themes if known and t.casefold() not in known],
+    }
+
+
+FREE_REASONS = ["Urlaub", "Auswärts essen", "Kita / Schule", "Essen noch da", "Kein Mittagessen"]
 
 
 def dish_days(recipes: str, dishes: list[dict]) -> list[str]:
@@ -390,7 +497,7 @@ def shopping_view(svc: Tischlein, week_start: date, which: str) -> dict:
     for i in items:
         name = i["group"] if not i["manual"] else "Eigene Einträge"
         groups.setdefault(name, []).append(i)
-    plan = svc.store.plan(week_start)
+    plan = svc.eaten_plan(week_start)  # a day with a Nachtrag is over: nothing to buy for it
     photos = svc_photos(svc)
     dishes = (
         [
@@ -401,7 +508,7 @@ def shopping_view(svc: Tischlein, week_start: date, which: str) -> dict:
                 "photo": m.recipe_uid in photos,
             }
             for m in sorted(plan.meals, key=lambda m: m.day)
-            if m.recipe_uid and not m.skipped and not m.leftovers
+            if m.recipe_uid and not m.skipped and not m.leftovers and not m.logged
         ]
         if plan
         else []
@@ -411,7 +518,7 @@ def shopping_view(svc: Tischlein, week_start: date, which: str) -> dict:
     return {
         "which": which,
         "start": week_start,
-        "range": span(week_start, week_start + timedelta(days=4)),
+        "range": week_span(week_start, plan),
         "groups": [{"name": g, "items": lst} for g, lst in groups.items()],
         "count": len(items),
         "open": sum(1 for i in items if not i["done"]),
@@ -422,6 +529,7 @@ def shopping_view(svc: Tischlein, week_start: date, which: str) -> dict:
         "bring_name": next((x["name"] for x in svc.bring_lists() if x["entity_id"] == svc.bring_list()), ""),
         "dishes": dishes,
         "has_plan": bool(dishes),
+        "connected": svc.paprika is not None or bool(svc.store.recipes()),
         "llm": svc.llm() is not None,
         "updating": svc.shopping_updating(week_start),
         # the list's state for the page script: tick and who ticked, per entry
@@ -440,6 +548,13 @@ def choose_view(svc: Tischlein, day: date, mode: str, query: str, today: date) -
     plan = svc.eaten_plan(week)
     meal = next((m for m in plan.meals if m.day == day), None) if plan else None
     choices = svc.recipe_choices(day, query, hints=mode == "waehlen")
+    groups = [{"title": "", "items": choices[:60]}]
+    if mode == "waehlen":  # what Tischlein would not take itself comes last, in one group, with the reason
+        titles = ["Passt zum Thema", "Andere Gerichte", "Würde Tischlein gerade nicht nehmen"]
+        by_title: dict[str, list] = {t: [] for t in titles}
+        for c in choices[:60]:
+            by_title[titles[2] if c["hints"] else titles[0] if c["themed"] else titles[1]].append(c)
+        groups = [{"title": t, "items": items} for t, items in by_title.items() if items]
     return {
         "mode": mode,
         "day": day,
@@ -449,6 +564,7 @@ def choose_view(svc: Tischlein, day: date, mode: str, query: str, today: date) -
         "meal": meal,
         "query": query,
         "choices": choices[:60],
+        "groups": groups,
         "more": max(0, len(choices) - 60),
         "photos": svc_photos(svc),
         "which": which,
@@ -508,10 +624,6 @@ def ideas_view(svc: Tischlein, query: str = "", today: date | None = None, sourc
         "source": source,
         "sources": webrecipe.SOURCES,
         "season": season.in_season((today or date.today()).month)[:8],
-        "ideas": svc.store.ideas("neu"),
-        "accepted": svc.store.ideas("uebernommen")[:6],
-        "llm": svc.llm() is not None,
-        "can_write": svc.paprika is not None,
         "supply": svc.theme_supply(),
         "trial": sorted(trial, key=lambda r: r.name.casefold())[:6],
         "trial_count": len(trial),
@@ -537,8 +649,7 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
         for m in p.meals
         if (m.recipe_uid or m.logged) and not m.skipped and not m.leftovers and m.day <= today
     ]
-    ratings = [r for r in svc.store.ratings() if r["day"] >= since]
-    verdict_of = {(r["uid"], r["day"]): r["verdict"] for r in ratings}
+    verdict_of = {key: svc.verdict(v) for key, v in svc.votes(since, today).items()}
 
     themes: dict[str, int] = {}
     for m in meals:
@@ -547,8 +658,8 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
     top = max(themes.values(), default=0)
 
     counts = {"gut": 0, "mittel": 0, "schlecht": 0}
-    for r in ratings:
-        counts[r["verdict"]] += 1
+    for v in verdict_of.values():  # per meal, however many people rated it
+        counts[v] += 1
 
     last = svc.store.last_cooked(today + timedelta(days=1))
     loved = {r["uid"] for r in svc.store.ratings() if r["verdict"] == "gut"}
@@ -568,7 +679,7 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
             continue  # nothing cooked that week (all free, or still ahead): nothing to look back on
         weeks_out.append(
             {
-                "range": span(p.week_start, p.week_start + timedelta(days=4)),
+                "range": week_span(p.week_start, p),
                 "meals": [
                     {
                         "day": WEEKDAY_NAMES[m.day.weekday()][:2],
@@ -580,6 +691,12 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
                         "leftovers": m.leftovers,
                         "logged": m.logged,
                         "verdict": verdict_of.get((m.recipe_uid, m.day)),
+                        "uid": m.recipe_uid,
+                        "date": m.day.isoformat(),
+                        "can_rate": m in meals
+                        and bool(m.recipe_uid)
+                        and (m.recipe_uid, m.day) not in verdict_of
+                        and feedback.get(m.recipe_uid) != "nein",
                     }
                     for m in p.meals
                 ],

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import thumb %}
+{% from "_macros.html" import rate_buttons %}
 {% block title %}{{ v.meal.name }} · Kochen · Tischlein{% endblock %}
 {% block content %}
 <div class="cook">
@@ -21,6 +21,7 @@
     {% if v.photo %}<div class="hero-photo"><img src="/bilder/{{ v.meal.recipe_uid | urlencode }}.jpg" alt="" decoding="async" onerror="this.closest('.cook-head').classList.remove('has-photo'); this.parentElement.remove()"></div>{% endif %}
   </section>
 
+  {% if v.allergy %}<p class="error-line">Allergie: {{ v.allergy }}</p>{% endif %}
   {% if v.prep %}<div class="prep"><strong>Vorbereitung</strong><ul>{% for p in v.prep %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
 
   <div class="cook-cols">
@@ -40,8 +41,16 @@
       {% if v.steps %}
       <ol class="cook-steps">{% for s in v.steps %}<li>{{ s }}</li>{% endfor %}</ol>
       {% else %}<div class="empty-frame">Keine Zubereitung in Paprika. <a href="/rezepte?rezept={{ v.meal.recipe_uid | urlencode }}">Rezept öffnen</a></div>{% endif %}
+      {% if v.notes %}<div class="web-notes"><h3>Notizen</h3>{% for n in v.notes %}<p>{{ n }}</p>{% endfor %}</div>{% endif %}
+      {% if v.nutrition %}<div class="web-notes"><h3>Nährwerte</h3>{% for n in v.nutrition %}<p>{{ n }}</p>{% endfor %}</div>{% endif %}
     </section>
   </div>
+  {% if v.can_rate %}
+  <section class="panel cook-rate" aria-labelledby="rate-h">
+    <h2 id="rate-h">Wie war's?</h2>
+    <div class="day-feedback">{{ rate_buttons(v.meal.recipe_uid, v.meal.day.isoformat(), {}) }}</div>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}
 {% block scripts %}

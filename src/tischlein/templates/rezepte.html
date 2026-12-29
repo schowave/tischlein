@@ -16,7 +16,7 @@
     </form>
   </div>
   {% else %}
-  <a class="btn" href="/einstellungen">Paprika verbinden</a>
+  <a class="btn" href="/einstellungen#paprika">Paprika verbinden</a>
   {% endif %}
 </section>
 
@@ -116,7 +116,7 @@
         </div>
       </template>
     </div>
-    <p class="list-foot" x-text="listFoot"></p>
+    <p class="list-foot"><span x-text="listFoot"></span> <a href="/einstellungen#paprika" x-show="!canWrite" x-cloak>Paprika verbinden</a></p>
   </section>
 
   <div class="s4 detail-wrap" :class="{ open: phone && selected }">
@@ -128,12 +128,12 @@
           <div class="supply">
             <template x-for="row in supply" :key="row.t">
               <button type="button" :aria-pressed="theme === row.t" @click="theme = row.t; onlyOpen = true; scope = 'all'"
-                      :aria-label="`${row.t}: ${row.kid} von ${need} Kinder-OK, ${row.n} Rezepte. Liste filtern`">
+                      :aria-label="`${row.t}: ${row.kid} Kinder-OK vorhanden, ${need} nötig, ${row.n} ${row.n === 1 ? 'Rezept' : 'Rezepte'}. Liste filtern`">
                 <span class="name" x-text="row.t"></span>
-                <span class="ratio num" :class="{ ok: row.kid >= need }"><b x-text="row.kid"></b> von <span x-text="need"></span></span>
+                <span class="ratio num" :class="{ ok: row.kid >= need }"><b x-text="row.kid"></b> vorhanden, <span x-text="need"></span> nötig</span>
                 <span class="slots" aria-hidden="true">
                   <template x-for="i in need" :key="i"><span class="slot" :class="{ on: i <= row.kid }"></span></template>
-                  <span class="of num" x-text="row.n + ' Rezepte'"></span>
+                  <span class="of num" x-text="row.n + (row.n === 1 ? ' Rezept' : ' Rezepte')"></span>
                 </span>
               </button>
             </template>
@@ -147,6 +147,8 @@
           <template x-if="selected.bild"><img class="photo" :src="photoUrl(selected)" :alt="'Foto: ' + selected.name" width="640" height="400" @error="selected.bild = false"></template>
           <h2 x-text="selected.name"></h2>
           <p class="sub" x-text="facts(selected)"></p>
+          <p class="sub" x-show="history(selected)" x-text="history(selected)"></p>
+          <p class="error-line" x-show="details[selected.uid]?.allergien?.length" x-text="'Allergie: ' + (details[selected.uid]?.allergien || []).join(', ')"></p>
           <p class="sub season-note" x-show="selected.saison.length" x-text="'Jetzt Saison: ' + selected.saison.join(', ')"></p>
           <div class="wish-row">
             <button type="button" class="btn btn-sm" :class="{ 'btn-primary': !selected.gewuenscht }" :disabled="wishBusy" @click="wish(selected)"
@@ -166,6 +168,12 @@
                     x-text="expanded[selected.uid] ? 'Weniger anzeigen' : `Alle ${d && ingredientCount(d)} Zutaten anzeigen`"></button>
           </div>
 
+          <div class="ingredients" x-data="{ d: null }" x-effect="d = details[selected.uid]" x-show="d?.notizen || d?.naehrwerte">
+            <h3 x-show="d?.notizen">Notizen</h3><p class="keep-lines" x-show="d?.notizen" x-text="d?.notizen"></p>
+            <h3 x-show="d?.naehrwerte">Nährwerte</h3><p class="keep-lines" x-show="d?.naehrwerte" x-text="d?.naehrwerte"></p>
+          </div>
+
+          <p class="muted small" x-show="!canWrite">Kategorien lassen sich erst ändern, wenn <a href="/einstellungen#paprika">Paprika verbunden</a> ist.</p>
           <template x-for="g in detailGroups" :key="g.name">
             <div class="group" role="group" :aria-label="g.name" x-show="g.tags.length">
               <h3 x-text="g.name"></h3>

@@ -5,6 +5,26 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.17.0 · 29.12.2026
+
+## Neu
+- **Familie:** In den Einstellungen tragt ihr Kinder ein und zu jeder Person, was sie nicht mag oder nicht verträgt.
+- **Allergien:** Gerichte, in deren Namen oder Zutaten Tischlein eine eingetragene Allergie erkennt, plant es nie von selbst. Wählt ihr so ein Gericht von Hand, steht ein Hinweis dabei. Den Blick aufs Rezept und auf die Packung ersetzt das nicht.
+- **Einzeln bewerten:** Jede Person kann ihr eigenes Urteil abgeben. Bewerten könnt ihr jetzt auch beim Kochen und im Rückblick.
+- **Muss weg:** Tragt unter der Woche ein, was im Kühlschrank liegt. Die nächste Planung bevorzugt Gerichte damit, nach zwei Wochen verschwindet der Eintrag von selbst.
+- **Vorbereitung:** Tischlein weiß, wie viele Tage vorher etwas auftauen oder einweichen muss, und erinnert morgens daran. Erledigtes hakt ihr ab, auf Wunsch steht es als eigener Termin im Kalender.
+- **Wochenschema:** Thementage, Portionen, Vorräte und die Zeiten der Meldungen lassen sich in den Einstellungen ändern.
+- **So funktioniert’s:** Eine Hilfeseite erklärt Tischlein kurz. Ihr findet sie in den Einstellungen.
+- **Paprika-Wochenplan (Versuch):** Freigegebene Wochen lassen sich auf Knopfdruck in den Wochenplan von Paprika schreiben. Das ist noch nicht mit einem echten Konto erprobt und deshalb ausgeschaltet; einschalten könnt ihr es in den Einstellungen.
+
+## Geändert
+- **Bewertungen:** Die Knöpfe heißen überall gleich: „Gut“, „Ging so“, „Kam nicht an“ und „Nie wieder“.
+- **Kinder-OK:** Sobald ein Kind eingetragen ist, macht ein „Gut“ von Erwachsenen ein Gericht nicht mehr zu Kinder-OK. Es zählt das Urteil der Kinder oder eines ohne Namen.
+- **Reste-Tag:** Tragt ihr ein anderes Gericht nach, plant Tischlein auch den Reste-Tag danach neu.
+- **Begründungen:** An den Gerichten steht, warum sie dran sind, etwa „Kam gut an, zuletzt vor 2 Wochen“, und welche angebrochene Packung sie mit einem anderen Gericht teilen.
+- **Ohne Netz:** Die zuletzt geöffneten Gerichte gehen auch offline auf. Für alles andere erklärt eine Seite, was gerade nicht geht.
+- **Störungen:** Klappt der Abgleich mit Paprika oder der Wochenentwurf dreimal hintereinander nicht, meldet Tischlein das an Home Assistant.
+
 # 0.16.2 · 29.12.2026
 
 ## Geändert

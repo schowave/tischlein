@@ -234,3 +234,62 @@ def test_two_days_with_one_theme_fall_back_when_the_kid_ok_dish_is_taken():
     meals = plan_week(MONDAY, recipes, cfg("Fisch", "Fisch"), rng=random.Random(0))
     assert [m.recipe_uid for m in meals] == ["ok", "adult"]
     assert "Kinder-OK" in meals[1].reason
+
+
+def test_never_plans_a_forbidden_recipe_even_when_nothing_else_is_left():
+    recipes = [r("erdnuss", "Fisch", "Kinder-OK", rating=5), r("ok", "Fisch")]
+    for seed in range(20):
+        meal = plan_week(MONDAY, recipes, cfg("Fisch"), rng=random.Random(seed), forbidden={"erdnuss"})[0]
+        assert meal.recipe_uid == "ok"
+    alone = plan_week(MONDAY, recipes[:1], cfg("Fisch"), rng=random.Random(0), forbidden={"erdnuss"})[0]
+    assert alone.recipe_uid is None
+
+
+def test_what_must_go_and_open_packs_raise_the_chance():
+    recipes = [r("lauch", "Fisch", "Kinder-OK"), r("b", "Fisch", "Kinder-OK"), r("c", "Fisch", "Kinder-OK")]
+
+    def share(**more):
+        picks = [plan_week(MONDAY, recipes, cfg("Fisch"), rng=random.Random(s), **more)[0] for s in range(300)]
+        return sum(m.recipe_uid == "lauch" for m in picks) / len(picks)
+
+    assert share() < 0.45 < 0.65 < share(use_up={"lauch": frozenset({"Lauch"})})
+    # an open pack only counts once another dish of the week has opened it
+    packs = {"lauch": frozenset({"Sahne"}), "m": frozenset({"Sahne"})}
+    monday = Meal(MONDAY, "m", "Montag", "Pasta")
+    two = cfg("Pasta", "Fisch")
+
+    def tuesday(keep):
+        picks = [plan_week(MONDAY, recipes, two, rng=random.Random(s), keep=keep, packs=packs)[1] for s in range(300)]
+        return sum(m.recipe_uid == "lauch" for m in picks) / len(picks)
+
+    assert tuesday({MONDAY: monday}) > tuesday({}) + 0.08
+
+
+def test_kept_meals_outside_the_schedule_stay_in_the_week():
+    saturday = MONDAY + timedelta(days=5)
+    keep = {saturday: Meal(saturday, "s", "Samstag", "Fisch")}
+    meals = plan_week(MONDAY, [r("a", "Fisch")], cfg("Fisch"), rng=random.Random(0), keep=keep)
+    assert [m.day.weekday() for m in meals] == [0, 5]
+
+
+def test_what_a_dish_before_the_entry_left_over_still_must_go():
+    recipes = [r("sahne", "Fisch", "Kinder-OK"), r("b", "Fisch", "Kinder-OK"), r("c", "Fisch", "Kinder-OK")]
+    use_up = {"m": frozenset({"Sahne"}), "sahne": frozenset({"Sahne"})}
+    keep = {MONDAY: Meal(MONDAY, "m", "Montag", "Pasta")}
+
+    def share(since):
+        picks = [
+            plan_week(
+                MONDAY,
+                recipes,
+                cfg("Pasta", "Fisch"),
+                rng=random.Random(s),
+                keep=keep,
+                use_up=use_up,
+                use_up_since={"Sahne": since},
+            )[1]
+            for s in range(300)
+        ]
+        return sum(m.recipe_uid == "sahne" for m in picks) / len(picks)
+
+    assert share(MONDAY) < 0.45 < 0.65 < share(MONDAY + timedelta(days=1))

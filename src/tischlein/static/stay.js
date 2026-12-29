@@ -51,11 +51,13 @@
   }
   function restoreFocus(key) {
     if (!key) return;
-    const scope = document.getElementById(key.day);
+    const scope = document.getElementById(key.day) || document.getElementById("inhalt");
     const match = [...(scope?.querySelectorAll("button, summary, a") || [])].find(
       (b) => (b.getAttribute("aria-label") || b.textContent.trim()) === key.label,
     );
-    match?.focus({ preventScroll: true });
+    // the button is gone after its click (Woche freigeben, a rating): stay in that part of the page
+    const place = match || scope?.querySelector("a, button, summary") || scope;
+    place?.focus({ preventScroll: true });
   }
 
   document.addEventListener("submit", async (e) => {
@@ -88,7 +90,10 @@
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
       const fresh = doc.querySelector("main .col");
       if (!fresh) throw new Error("no content");
+      // folded parts with an id ("Einzeln bewerten") stay as they were
+      const open = [...main().querySelectorAll("details[id][open]")].map((d) => d.id);
       main().replaceWith(fresh);
+      for (const id of open) document.getElementById(id)?.setAttribute("open", "");
       const url = new URL(res.url);
       url.hash = "";
       history.replaceState(null, "", url.pathname + url.search);

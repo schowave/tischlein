@@ -44,6 +44,7 @@ Paprika hat keine offizielle API. Tischlein nutzt die inoffizielle Sync-API der 
   `paprika_sync.update_recipe(data, photo=…)`. Nur JPEG geprüft; PNG/WebP behalten Web-Rezepte
   lokal (`data/bilder/<uid>-web.jpg`). Weitere Fotos (Galerie, `sync/photo/<uid>/`) nicht geprüft;
   ob die Apps ein Bild von `image_url` selbst laden, ist unbekannt.
-- Noch nicht genutzt: Meal Planner `POST /api/v1/sync/meals/`, multipart `data` = gzip-JSON-Liste
-  `{uid, recipe_uid, date "YYYY-MM-DD 00:00:00", type, name, deleted, order_flag}`; welcher `type`
-  Mittagessen ist, vorher prüfen.
+- Meal Planner (`save_meals`, nur wenn in den Einstellungen eingeschaltet), **ungeprüft**: bei anderen Clients
+  `POST /api/v1/sync/meals/`, Tischlein nimmt wie überall v2; multipart `data` = gzip-JSON-Liste
+  `{uid, recipe_uid, date "YYYY-MM-DD 00:00:00", type, name, deleted, order_flag}`; Tischlein
+  schickt `type` 1 (vermutlich 0 Frühstück, 1 Mittag, 2 Abend, 3 Snack). Vor dem ersten echten Einsatz prüfen.

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import thumb %}
+{% from "_macros.html" import thumb, rate_buttons %}
 {% block title %}Woche · Tischlein{% endblock %}
 {% block sidefoot %}
 <div class="side-foot">
@@ -17,13 +17,13 @@
 {% endmacro %}
 
 {# Everything a day can change, in one menu: the card itself keeps only the dish and its portions. #}
-{# The two quick ones as icons beside "Mehr": another dish, and no lunch (asks why). #}
+{# The two quick ones with an icon beside "Mehr": another dish, and no lunch (asks why). #}
 {% macro quick_actions(d) %}
 {% set iso = d.date.isoformat() %}
-{% if d.can_swap %}{{ post('/plaene/' ~ v.which ~ '/tauschen', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 6.2A5.3 5.3 0 0 0 3.3 4.6M2.8 9.8a5.3 5.3 0 0 0 9.9 1.6"/><path d="M3.1 1.9v2.9H6M12.9 14.1v-2.9H10"/></svg>' | safe, {'tag': iso}, aria=d.weekday ~ ': anderes Gericht', cls='icon-btn', title='Anderes Gericht') }}{% endif %}
+{% if d.can_swap %}{{ post('/plaene/' ~ v.which ~ '/tauschen', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 6.2A5.3 5.3 0 0 0 3.3 4.6M2.8 9.8a5.3 5.3 0 0 0 9.9 1.6"/><path d="M3.1 1.9v2.9H6M12.9 14.1v-2.9H10"/></svg><span>Anderes</span>' | safe, {'tag': iso}, aria=d.weekday ~ ': anderes Gericht', cls='icon-btn', title='Anderes Gericht') }}{% endif %}
 {% if d.can_free %}
 <details class="free-menu day-menu">
-  <summary class="icon-btn" aria-label="{{ d.weekday }}: kein Mittagessen" title="Kein Mittagessen"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><circle cx="8" cy="8" r="2.6"/><path d="m2.6 13.4 10.8-10.8"/></svg></summary>
+  <summary class="icon-btn" aria-label="{{ d.weekday }} frei: kein Mittagessen" title="Kein Mittagessen"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><circle cx="8" cy="8" r="2.6"/><path d="m2.6 13.4 10.8-10.8"/></svg><span>Frei</span></summary>
   <div class="free-options day-options">
     <strong class="sheet-title">{{ d.weekday }} · Kein Mittagessen, weil …</strong>
     <div class="chips">
@@ -67,6 +67,20 @@
 {% endif %}
 {% endmacro %}
 
+{% if intro and not v.first_run %}
+<section class="intro panel" aria-labelledby="intro-h">
+  <h2 id="intro-h">So läuft die Woche</h2>
+  <ol>
+    <li><strong>Ansehen:</strong> Tischlein schlägt vor, ihr tauscht mit „Anderes“ oder wählt selbst.</li>
+    <li><strong>Freigeben:</strong> Erst dann steht die Woche im Kalender.</li>
+    <li><strong>Bewerten:</strong> „Wie war’s?“ nach dem Essen, danach plant Tischlein besser.</li>
+  </ol>
+  <div class="intro-actions">
+    <form data-stay class="inline" method="post" action="/einfuehrung/schliessen"><input type="hidden" name="woche" value="{{ v.which }}"><button class="btn btn-sm">Verstanden</button></form>
+    <a class="btn btn-ghost btn-sm" href="/hilfe">So funktioniert’s</a>
+  </div>
+</section>
+{% endif %}
 {% set h = v.hero %}
 <section class="hero{% if h.photo %} has-photo{% endif %}">
   <div class="hero-text">
@@ -74,18 +88,25 @@
     <p class="hero-sub">{% if h.meal %}{{ h.date }}{% if h.time %} · {{ h.time }}{% endif %}{% if h.draft %} · noch nicht freigegeben{% endif %}{% else %}{{ v.today_line }}{% endif %}</p>
     {% if h.meal and h.meal.is_new %}<p class="hero-note">Neu ausprobieren: eine sichere Beilage dazu, z. B. Nudeln, Brot oder Gurke.</p>{% endif %}
     {% if h.prep %}
-    <div class="prep">
-      <strong>Für morgen vorbereiten{% if h.tomorrow %}: {{ h.tomorrow }}{% endif %}</strong>
-      <ul>{% for p in h.prep %}<li>{{ p }}</li>{% endfor %}</ul>
+    <div class="prep" id="vorbereitung">
+      {% for g in h.prep %}
+      <strong>Für {{ g.when }} vorbereiten{% if g.dish %}: {{ g.dish }}{% endif %}</strong>
+      <ul class="prep-list">
+        {% for t in g.tasks %}
+        <li{% if t.done %} class="is-done"{% endif %}><span>{{ t.text }}</span>
+          <form data-stay class="inline" method="post" action="/vorbereitung"><input type="hidden" name="tag" value="{{ t.day.isoformat() }}"><input type="hidden" name="aufgabe" value="{{ t.key }}"><input type="hidden" name="an" value="{{ 0 if t.done else 1 }}"><input type="hidden" name="woche" value="{{ v.which }}"><button class="prep-btn" aria-label="{{ t.text }}: {{ 'doch noch offen' if t.done else 'erledigt' }}">{{ 'Doch offen' if t.done else 'Erledigt' }}</button></form></li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
     </div>
     {% endif %}
-    <p class="hero-finding wide-only">{{ v.finding }}</p>
+    <p class="hero-finding">{{ v.finding }}</p>
     {% if h.meal %}<div class="hero-actions"><a class="btn btn-primary" href="/kochen/{{ h.meal.day.isoformat() }}">Kochen</a><a class="btn btn-ghost wide-only" href="/rezepte?rezept={{ h.meal.recipe_uid | urlencode }}">Rezept in der Sammlung</a></div>{% endif %}
   </div>
   {% if h.photo %}<a class="hero-photo" href="/rezepte?rezept={{ h.meal.recipe_uid | urlencode }}" tabindex="-1" aria-hidden="true"><img src="/bilder/{{ h.meal.recipe_uid | urlencode }}.jpg" alt="" decoding="async" onerror="this.closest('.hero').classList.remove('has-photo'); this.parentElement.remove()"></a>{% endif %}
 </section>
 
-<section class="panel week-panel" aria-labelledby="week-h">
+<section class="panel week-panel" id="wochenplan" aria-labelledby="week-h">
   <div class="panel-head week-head">
     <h2 id="week-h">Mittagessen {{ v.range }}</h2>
     {% if v.plan %}
@@ -104,6 +125,7 @@
     </div>
   </div>
 
+  {% if v.plan and v.plan.status == 'freigegeben' %}<p class="panel-note">Änderungen gehen direkt in den Kalender.</p>{% endif %}
   {% if v.plan %}
   <div class="days">
     {% for d in v.days %}
@@ -122,11 +144,15 @@
             <div>
               <strong><a class="dish-link" href="/kochen/{{ d.date.isoformat() }}">{{ d.meal.name }}</a></strong>
               {% if not d.past %}
+              {% if d.allergy %}<span class="allergy">Allergie: {{ d.allergy }}</span>{% endif %}
               {% if d.meal.is_new %}<span>Neu ausprobieren: eine sichere Beilage dazu.</span>
               {% elif d.swap_done %}<span>Alle Gerichte zum Thema gezeigt. <a href="/tage/{{ d.date.isoformat() }}/rezept">Rezept wählen …</a> oder unter „Mehr“ ein anderes Thema.</span>
-              {% elif d.meal.reason and 'Kinder-OK' not in d.meal.reason %}<span>{{ d.meal.reason }}</span>{% endif %}
+              {% elif d.meal.reason and 'Kinder-OK' not in d.meal.reason %}<span>{{ d.meal.reason }}</span>
+              {% elif d.why %}<span>{{ d.why }}</span>{% endif %}
+              {% if d.use_note %}<span>{{ d.use_note }}</span>{% endif %}
+              {% if d.leftovers_next and not d.free %}<span>Reicht auch für den nächsten Tag.</span>{% endif %}
               {% if d.season %}<span class="season-note">Saison: {{ d.season }}</span>{% endif %}
-              {% if d.portions and d.portions.base != d.portions.servings %}<span class="scale-note">Rezept für {{ d.portions.base }}</span>{% endif %}
+              {% if d.portions and d.portions.base != d.portions.servings %}<span class="scale-note">Rezept für {{ d.portions.base }}, umgerechnet</span>{% endif %}
               {% elif d.meal.logged %}<span>{{ d.meal.reason }}</span>{% endif %}
             </div>
           </div>
@@ -141,7 +167,7 @@
       </div>
       <div class="day-status">
         {% if d.meal and d.meal.is_new and not d.past %}<span class="pill pill-new">Neu</span>
-        {% elif d.rating %}<span class="rated">{{ {'gut': 'Gut', 'mittel': 'Ging so', 'schlecht': 'Kam nicht an'}[d.rating.verdict] }}</span>
+        {% elif d.rating %}<span class="rated">{{ verdict_labels[d.rating] }}{% if d.divided %} (geteilt){% endif %}</span>
         {% elif d.meal and d.meal.recipe_uid and not d.kinder_ok and not d.leftovers and not d.past %}<a class="not" href="/rezepte?rezept={{ d.meal.recipe_uid | urlencode }}" aria-label="{{ d.meal.name }}: Kinder-OK setzen">nicht Kinder-OK</a>{% endif %}
         {% if d.past %}{{ day_menu(d) }}{% endif %}
       </div>
@@ -162,12 +188,18 @@
         {% endif %}
       </div>
       {% endif %}
-      {% if d.can_rate and not d.rating and d.feedback != 'nein' %}
+      {% if d.can_rate and d.feedback != 'nein' and (d.people or not d.rating) %}
       <div class="day-feedback">
-        <span>Wie war's?</span>
-        {% for value, label in [('gut', 'Gut'), ('mittel', 'Ging so'), ('nie', 'Nie wieder')] %}
-        <form data-stay class="inline" method="post" action="/bewertung"><input type="hidden" name="rezept_uid" value="{{ d.meal.recipe_uid }}"><input type="hidden" name="tag" value="{{ d.date.isoformat() }}"><input type="hidden" name="urteil" value="{{ value }}"><input type="hidden" name="woche" value="{{ v.which }}"><button class="btn btn-sm{% if value == 'nie' %} btn-ghost{% endif %}">{{ label }}</button></form>
-        {% endfor %}
+        {% if not d.rating %}<span>Wie war's?</span>
+        {{ rate_buttons(d.meal.recipe_uid, d.date.isoformat(), {'woche': v.which}) }}{% endif %}
+        {% if d.people %}
+        <details class="rate-each" id="einzeln-{{ d.date.isoformat() }}">
+          <summary>Einzeln bewerten</summary>
+          {% for p in d.people %}
+          <div class="rate-person" role="group" aria-label="{{ p.name }}"><span>{{ p.name }}</span>{{ rate_buttons(d.meal.recipe_uid, d.date.isoformat(), {'woche': v.which}, p, p.verdict) }}</div>
+          {% endfor %}
+        </details>
+        {% endif %}
       </div>
       {% endif %}
     </article>
@@ -181,6 +213,10 @@
     <div class="week-next">
       {% if v.plan.status == 'entwurf' %}<form data-stay class="inline" method="post" action="/plaene/{{ v.which }}/status"><input type="hidden" name="status" value="freigegeben"><button class="btn btn-primary btn-sm" aria-label="Woche freigeben (unten)">Woche freigeben</button></form>{% endif %}
       <a class="btn {{ 'btn-ghost' if v.plan.status == 'entwurf' else 'btn-primary' }} btn-sm" href="/einkauf?woche={{ v.which }}">Einkaufsliste</a>
+      {% if v.paprika_plan.an and v.plan.status == 'freigegeben' %}
+      {% if v.paprika_plan.offen %}<form data-stay class="inline" method="post" action="/plaene/{{ v.which }}/paprika-plan"><button class="btn btn-ghost btn-sm">{{ 'Paprika-Plan aktualisieren' if v.paprika_plan.uebertragen else 'In den Paprika-Plan' }}</button></form>
+      {% elif v.paprika_plan.uebertragen %}<span class="muted small-note">Steht im Paprika-Plan</span>{% endif %}
+      {% endif %}
     </div>
     <div class="week-more">
       <a class="btn btn-ghost btn-sm" href="/rueckblick">Rückblick</a>
@@ -192,14 +228,34 @@
   {% elif v.first_run %}
   <div class="week-empty">
     <span>Damit Tischlein planen kann, braucht es eure Rezepte. Verbinde dein Paprika-Konto, der Abgleich läuft danach von selbst.</span>
-    <a class="btn btn-primary" href="/einstellungen">Paprika verbinden</a>
+    <a class="btn btn-primary" href="/einstellungen#paprika">Paprika verbinden</a>
   </div>
   {% else %}
   <div class="week-empty">
-    <span>Noch kein Plan.<span class="wide-only"> Tischlein wählt pro Tag ein Gericht zum Thema.</span></span>
+    <span>Noch kein Plan. Tischlein wählt pro Tag ein Gericht zum Thema.</span>
     <form data-stay class="inline" method="post" action="/plaene/{{ v.which }}/erzeugen"><button class="btn btn-primary">Woche planen</button></form>
   </div>
   <div class="week-foot"><a class="btn btn-ghost btn-sm" href="/rueckblick">Rückblick</a></div>
+  {% endif %}
+  {% if not v.first_run %}
+  {# what lies in the fridge: counts from the next planning or swap on, nothing changes by itself #}
+  <div class="use-up" id="muss-weg">
+    <form data-stay class="use-up-form" method="post" action="/muss-weg">
+      <label class="menu-h" for="use-up-word">Muss weg</label>
+      <input type="hidden" name="woche" value="{{ v.which }}">
+      <input class="field" id="use-up-word" name="zutat" placeholder="z. B. Lauch, Sahne" autocomplete="off" required maxlength="120" enterkeyhint="done">
+      <button class="btn">Merken</button>
+    </form>
+    {% if v.use_up %}
+    <ul class="use-up-list">
+      {% for u in v.use_up %}
+      <li><span>{{ u.word }}{% if u.day %} <small>am {{ u.day }}</small>{% endif %}</span>
+        <form data-stay class="inline" method="post" action="/muss-weg/entfernen"><input type="hidden" name="zutat" value="{{ u.word }}"><input type="hidden" name="woche" value="{{ v.which }}"><button class="use-up-x" aria-label="{{ u.word }} ist weg"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button></form></li>
+      {% endfor %}
+    </ul>
+    <p class="hint-line">Gilt ab der nächsten Planung oder wenn ihr „Anderes“ tippt.</p>
+    {% endif %}
+  </div>
   {% endif %}
   {% if v.wishes %}
   <div class="wishes">

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Nicht gefunden · Tischlein{% endblock %}
+{% block content %}
+<section class="title">
+  <div>
+    <h1>{{ 'Nicht gefunden' if status == 404 else 'Das hat nicht geklappt' }}</h1>
+    <p>{{ text }}</p>
+  </div>
+</section>
+<a class="btn btn-primary" href="/">Zur Woche</a>
+{% endblock %}

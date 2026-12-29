@@ -16,6 +16,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='3' y='9' width='22' height='3.5' rx='1.75' fill='%231f201d'/%3E%3Crect x='6' y='12' width='3' height='12' rx='1.5' fill='%231f201d'/%3E%3Crect x='19' y='12' width='3' height='12' rx='1.5' fill='%231f201d'/%3E%3Ccircle cx='14' cy='5.5' r='3' fill='%231b6e66'/%3E%3C/svg%3E">
 </head>
 <body>
+<a class="skip-link" href="#inhalt">Zum Inhalt</a>
 {% macro icon(key) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
 {%- if key == 'woche' %}<rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/>
@@ -56,7 +57,7 @@
       <p class="side-version"><a href="/neu" title="Was ist neu">Version {{ version }}</a></p>
     </div>
   </header>
-  <main class="sheet">
+  <main class="sheet" id="inhalt" tabindex="-1">
     <div class="col">
       <div class="sync-banner" id="sync-banner" role="status" aria-live="polite" hidden>
         <div class="sync-line"><strong id="sync-text">Paprika-Abgleich läuft …</strong><span id="sync-count" class="num"></span></div>

@@ -134,74 +134,12 @@ def test_shopping_list_with_and_without_llm(svc):
     assert svc.generate_shopping(MONDAY).startswith("einfach (LLM-Fehler")
 
 
-def test_ideas_generate_and_accept_into_paprika(svc):
-    with pytest.raises(LLMError):
-        svc.generate_ideas()
-    svc.store.set_meta("llm_base_url", "u")
-    svc.store.set_meta("llm_api_key", "k")
-    svc.store.set_meta("llm_model", "m")
-    svc._llm_transport = FakeLLM(
-        [
-            {
-                "ideen": [
-                    {
-                        "name": "Fisch-Tacos",
-                        "thema": "hauptspeisen",
-                        "zutaten": ["400 g Seelachs"],
-                        "zubereitung": ["Braten"],
-                    }
-                ]
-            }
-        ]
-    )
-    assert svc.generate_ideas(1) == 1
-    idea = svc.store.ideas()[0]
-    recipe = svc.accept_idea(idea["id"])
-    assert recipe.name == "Fisch-Tacos" and "Neu" in recipe.tags and "Hauptspeisen" in recipe.tags
-    assert "KI" in recipe.tags
-    created = svc.fake.recipes[recipe.uid]
-    assert created["ingredients"] == "400 g Seelachs" and created["hash"]
-    assert svc.store.idea(idea["id"])["status"] == "uebernommen"
-    with pytest.raises(KeyError):
-        svc.accept_idea(idea["id"])
-
-
-def _idea(name, thema="Hauptspeisen"):
-    return {"ideen": [{"name": name, "thema": thema, "zutaten": ["1 x"], "zubereitung": ["s"]}]}
-
-
 def _with_llm(svc, answers):
     svc.store.set_meta("llm_base_url", "u")
     svc.store.set_meta("llm_api_key", "k")
     svc.store.set_meta("llm_model", "m")
     svc._llm_transport = FakeLLM(answers)
     return svc._llm_transport
-
-
-def test_ideas_one_dish_per_request_with_progress(svc):
-    fake = _with_llm(svc, [_idea("A"), _idea("B"), _idea("C")])
-    steps = []
-    assert svc.generate_ideas(3, progress=lambda d, t: steps.append((d, t))) == 3
-    assert steps == [(0, 3), (1, 3), (2, 3), (3, 3)]
-    prompts = [c["messages"][1]["content"] for c in fake.calls]
-    assert all("Schlage 1 Gericht vor" in p for p in prompts)
-    assert "Gerade schon vorgeschlagen" not in prompts[0] and "A; B" in prompts[2]
-
-
-def test_ideas_survive_a_failed_request_and_fail_only_when_all_do(svc):
-    _with_llm(svc, [500, _idea("B")])
-    assert svc.generate_ideas(2) == 1
-    _with_llm(svc, [500, 500])
-    with pytest.raises(LLMError):
-        svc.generate_ideas(2)
-
-
-def test_ideas_in_background_report_state(svc):
-    _with_llm(svc, [_idea("A"), _idea("B")])
-    state = svc.start_ideas(2)
-    assert state["laeuft"] and state["gesamt"] == 2
-    svc._ideas_thread.join(5)
-    assert svc.ideas_status() == {"laeuft": False, "fertig": 2, "gesamt": 2, "ergebnis": 2, "fehler": None}
 
 
 def test_shopping_item_added_by_hand_notifies_home_assistant(svc, monkeypatch):
@@ -379,13 +317,13 @@ def test_week_hero_names_the_next_dish_and_tomorrows_preparation(svc):
 
     hero = week_view(svc, None, MONDAY)["hero"]
     assert hero["headline"] == f"Heute gibt’s {monday.name}."
-    assert hero["tomorrow"] == tuesday.name and any("Tiefkühl" in p for p in hero["prep"])
+    (group,) = hero["prep"]
+    assert (group["when"], group["dish"]) == ("morgen", tuesday.name)  # named because the hero is Monday
+    assert any("Tiefkühl" in t["text"] for t in group["tasks"])
 
     sunday = week_view(svc, None, MONDAY - timedelta(days=1))["hero"]
-    assert sunday["headline"] == f"Morgen gibt’s {monday.name}." and sunday["tomorrow"] is None
-
-    monday_eve = week_view(svc, None, MONDAY)["hero"]  # prep is for Tuesday, named because the hero is Monday
-    assert monday_eve["tomorrow"] == tuesday.name
+    assert sunday["headline"] == f"Morgen gibt’s {monday.name}."
+    assert not any(g["dish"] for g in sunday["prep"])  # preparation for the hero itself is not named again
 
     far = week_view(svc, None, MONDAY - timedelta(days=7))["hero"]  # only next week is planned
     assert far["headline"].startswith("Am Montag, 16. November gibt’s")
@@ -426,9 +364,9 @@ def test_dislikes_quick_days_and_cooking_view(svc):
 
 def test_people_names(svc):
     assert svc.person_name("julia@example.com") == "julia@example.com"
-    svc.save_people({"julia@example.com": "Julia", "fremd@example.com": "X"})
+    svc.save_member(svc.family()[0]["id"], "Julia", False, "", "")
     assert svc.person_name("julia@example.com") == "Julia"
-    assert "fremd@example.com" not in svc.people()
+    assert [m["shown"] for m in svc.family()] == ["Julia"]
 
 
 def test_regenerating_the_list_keeps_ticks(svc):

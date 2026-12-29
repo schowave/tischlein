@@ -29,6 +29,7 @@ from .paprika import recipe_from_json
 
 BASE_URL = "https://www.paprikaapp.com/api"
 DEFAULT_USER_AGENT = "Tischlein/0.1"
+MEAL_LUNCH = 1  # meal planner: 0 breakfast, 1 lunch, 2 dinner, 3 snack (community clients, unverified)
 
 # progress(phase, done, total) during a sync
 Progress = Callable[[str, int, int], None]
@@ -187,6 +188,25 @@ class PaprikaClient:
         data.pop("hash", None)
         data["hash"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest().upper()
         self._post(f"sync/recipe/{urllib.parse.quote(data['uid'])}/", data, files)
+
+    def save_meals(self, meals: list[dict]) -> None:
+        """Write entries of Paprika's meal planner: {uid, recipe_uid, date (ISO), name, deleted}. Known
+        only from community clients and not checked against a real account (docs/paprika-api.md)."""
+        self._post(
+            "sync/meals/",
+            [
+                {
+                    "uid": m["uid"],
+                    "recipe_uid": m["recipe_uid"],
+                    "date": f"{m['date']} 00:00:00",
+                    "type": MEAL_LUNCH,
+                    "name": m["name"],
+                    "order_flag": 0,
+                    "deleted": m["deleted"],
+                }
+                for m in meals
+            ],
+        )
 
     def notify(self) -> None:
         """Tell the Paprika apps to pull changes."""

@@ -573,7 +573,7 @@ def test_navigation_has_three_areas_and_the_review_hangs_under_the_week(svc):
     tabbar = page.split('<nav class="tabbar"')[1]
     assert "Einkauf" in tabbar and "Rezepte" in tabbar and "Ideen" not in tabbar and "Rückblick" not in tabbar
     assert 'href="/rueckblick"' in page.split('<nav class="tabbar"')[0]
-    assert "Reste vom Vortag" in page
+    assert "Essen noch da" in page and "Reste vom Vortag" not in page  # leftovers have their own Reste-Tag
 
 
 def test_days_move_only_through_the_menu_and_the_decisions_come_first(svc):

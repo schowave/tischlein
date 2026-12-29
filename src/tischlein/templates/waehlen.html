@@ -17,19 +17,19 @@
 <section class="panel">
   {% if nachtrag %}
   <form class="choose-free" method="get" action="/nachtrag">
-    <label class="sr-only" for="cooked-day">Tag</label>
+    <label class="lbl-side" for="cooked-day">Tag</label>
     <input class="field" type="date" id="cooked-day" name="tag" value="{{ v.day.isoformat() }}" max="{{ v.today.isoformat() }}" onchange="this.form.submit()">
     <noscript><button class="btn btn-ghost">Tag wählen</button></noscript>
   </form>
   <form class="choose-free" method="post" action="/nachtrag">
     <input type="hidden" name="tag" value="{{ v.day.isoformat() }}">
     <input type="hidden" name="zurueck" value="{{ v.back }}">
-    <label class="sr-only" for="free-name">Gericht ohne Rezept</label>
-    <input class="field" id="free-name" name="name" placeholder="Ohne Rezept, z. B. Pizza" autocomplete="off" required maxlength="120">
+    <label class="lbl-side" for="free-name">Ohne Rezept</label>
+    <input class="field" id="free-name" name="name" placeholder="z. B. Pizza beim Italiener" autocomplete="off" required maxlength="120">
     <button class="btn">Eintragen</button>
   </form>
   {% else %}
-  <p class="panel-note wide-only">Zuerst Gerichte zum Thema. Was Tischlein selbst nicht nehmen würde, steht unten mit dem Grund; wählen könnt ihr es trotzdem.</p>
+  <p class="panel-note">Zuerst Gerichte zum Thema. Was Tischlein selbst nicht nehmen würde, steht unten mit dem Grund; wählen könnt ihr es trotzdem.</p>
   {% endif %}
 
   <form class="search" method="get" role="search" style="margin-bottom: 14px">
@@ -40,8 +40,9 @@
 
   {% if v.choices %}
   <ul class="choose-list">
-    {% for c in v.choices %}
-    {% if not nachtrag and (loop.first or loop.previtem.themed != c.themed) %}<li class="list-group-h">{{ 'Passt zum Thema' if c.themed else 'Andere Gerichte' }}</li>{% endif %}
+    {% for g in v.groups %}
+    {% if g.title %}<li class="list-group-h">{{ g.title }}</li>{% endif %}
+    {% for c in g['items'] %}
     <li>
       <form method="post" action="{{ '/nachtrag' if nachtrag else '/tage/' ~ v.day.isoformat() ~ '/rezept' }}">
         {% if nachtrag %}<input type="hidden" name="tag" value="{{ v.day.isoformat() }}"><input type="hidden" name="zurueck" value="{{ v.back }}">{% else %}<input type="hidden" name="woche" value="{{ v.which }}">{% endif %}
@@ -55,6 +56,7 @@
         </button>
       </form>
     </li>
+    {% endfor %}
     {% endfor %}
   </ul>
   {% if v.more %}<p class="list-foot">und {{ v.more }} weitere, die Suche grenzt ein</p>{% endif %}

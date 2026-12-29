@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from pathlib import Path
 
@@ -32,7 +32,6 @@ class PlanConfig:
     new_tag: str = "Neu"
     main_tag: str = "Hauptspeisen"
     portions: int = 4  # portions planned per meal unless changed for one day; recipes are scaled to it
-    ai_tag: str = "KI"  # marks recipes created from an LLM idea
     new_slot: int | None = 3
     cooldown_weeks: int = 2
     lunch_time: time = time(12, 0)
@@ -57,6 +56,7 @@ class PlanConfig:
         "Brühe",
     )
     reminder_time: str = "18:00"  # Vorabend-Erinnerung an Home Assistant, "" = aus
+    morning_time: str = "08:00"  # was am selben Morgen vorzubereiten ist (Hefeteig), "" = aus
     rating_time: str = "13:00"  # „Wie war's?“ nach dem Mittagessen, "" = aus
     draft_time: tuple[int, str] | None = (4, "17:00")  # Entwurf für die nächste Woche anlegen und melden
     approve_time: tuple[int, str] | None = (6, "18:00")  # einmal erinnern, wenn noch nicht freigegeben
@@ -112,7 +112,6 @@ def parse_config(data: dict) -> PlanConfig:
         new_tag=plan.get("neu_tag", default.new_tag),
         main_tag=plan.get("hauptspeise_tag", default.main_tag),
         portions=int(plan.get("portionen", default.portions)),
-        ai_tag=plan.get("ki_tag", default.ai_tag),
         new_slot=_weekday(new_slot) if new_slot else None,
         cooldown_weeks=int(plan.get("cooldown_wochen", default.cooldown_weeks)),
         lunch_time=time(hour, minute),
@@ -121,11 +120,43 @@ def parse_config(data: dict) -> PlanConfig:
         holiday_state=str(plan.get("feiertage_land", default.holiday_state)),
         pantry=tuple(data.get("einkauf", {}).get("vorrat", default.pantry)),
         reminder_time=str(remind.get("uhrzeit", default.reminder_time)),
+        morning_time=_clock(str(remind.get("morgens", default.morning_time))),
         rating_time=_clock(str(remind.get("bewertung", default.rating_time))),
         draft_time=_weekly(str(remind["entwurf"])) if "entwurf" in remind else default.draft_time,
         approve_time=_weekly(str(remind["freigabe"])) if "freigabe" in remind else default.approve_time,
         extra_themes=tuple(plan.get("weitere_themen", ())),
     )
+
+
+# what the settings may change; everything else stays with tischlein.toml
+SCHEDULE_FIELDS = (
+    "days",
+    "extra_themes",
+    "new_slot",
+    "cooldown_weeks",
+    "portions",
+    "pantry",
+    "reminder_time",
+    "morning_time",
+    "rating_time",
+    "draft_time",
+    "approve_time",
+)
+
+
+def apply_schedule(config: PlanConfig, data: dict) -> PlanConfig:
+    """The configuration with the weekly schedule from the settings (`data` has the shape of
+    tischlein.toml). Raises ValueError with a reason the family can read."""
+    if not data.get("tage"):
+        raise ValueError("Mindestens ein Wochentag braucht ein Thema.")
+    parsed = parse_config(data)
+    if parsed.new_slot is not None and parsed.new_slot not in {d.weekday for d in parsed.days}:
+        raise ValueError("Der Neu-Slot muss auf einem Tag liegen, an dem geplant wird.")
+    if not 0 <= parsed.cooldown_weeks <= 12:
+        raise ValueError("Die Pause zwischen zwei Malen muss zwischen 0 und 12 Wochen liegen.")
+    if not 1 <= parsed.portions <= 30:
+        raise ValueError("Die Portionen müssen zwischen 1 und 30 liegen.")
+    return replace(config, **{f: getattr(parsed, f) for f in SCHEDULE_FIELDS})
 
 
 def load_config(path: Path) -> PlanConfig:

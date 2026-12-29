@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import thumb %}
+{% from "_macros.html" import thumb, rate_buttons %}
 {% block title %}Rückblick · Tischlein{% endblock %}
 {% block content %}
 <section class="title">
@@ -17,7 +17,7 @@
     <div class="kpi"><span class="kpi-label">Gekocht</span><span class="kpi-value num">{{ v.cooked }}</span><span class="kpi-cap">Mittagessen</span></div>
     <div class="kpi"><span class="kpi-label">Verschiedene Gerichte</span><span class="kpi-value num">{{ v.distinct }}</span><span class="kpi-cap">{% if v.cooked %}bei {{ v.cooked }} Mittagessen{% else %}noch nichts gekocht{% endif %}</span></div>
     <div class="kpi"><span class="kpi-label">Kinder-OK</span><span class="kpi-value num{% if v.kid_share %} is-accent{% endif %}">{% if v.cooked %}{{ v.kid_share }} %{% else %}<span class="dash">–</span>{% endif %}</span><span class="kpi-cap">der gekochten Gerichte</span></div>
-    <div class="kpi"><span class="kpi-label">Bewertungen „gut“</span><span class="kpi-value num">{{ v.ratings.gut }}</span><span class="kpi-cap">dazu {{ v.ratings.mittel }} „ging so“, {{ v.ratings.schlecht }} „kam nicht an“</span></div>
+    <div class="kpi"><span class="kpi-label">Kam gut an</span><span class="kpi-value num">{{ v.ratings.gut }}</span><span class="kpi-cap">dazu {{ v.ratings.mittel }} „Ging so“, {{ v.ratings.schlecht }} „Kam nicht an“</span></div>
   </section>
 
   <section class="panel s6" aria-labelledby="fav-h">
@@ -27,7 +27,7 @@
       {% for r in v.favourites %}
       <li><a href="/rezepte?rezept={{ r.uid | urlencode }}">
         {{ thumb(r.uid, r.name, r.uid in v.photos, 40) }}
-        <span><strong>{{ r.name }}</strong><small>{% if r.uid in v.last %}zuletzt am {{ v.last[r.uid].strftime('%d.%m.') }}{% else %}noch nie geplant{% endif %}</small></span>
+        <span><strong>{{ r.name }}</strong><small>{% if r.uid in v.last %}zuletzt am {{ v.last[r.uid].strftime('%d.%m.') }}{% else %}noch nie gekocht{% endif %}</small></span>
       </a></li>
       {% endfor %}
     </ul>
@@ -56,7 +56,8 @@
         <h3>{{ w.range }}</h3>
         <ul>
           {% for m in w.meals %}
-          <li class="{% if m.skipped %}muted{% endif %}"><span class="rw-day">{{ m.day }}</span> {% if m.skipped %}{{ m.reason or 'frei' }}{% else %}{{ m.name }}{% if m.logged %} <span class="rw-verdict">nachgetragen</span>{% endif %}{% if m.is_new %} <span class="pill pill-new">Neu</span>{% endif %}{% if m.verdict %} <span class="rw-verdict">{{ {'gut': 'gut', 'mittel': 'ging so', 'schlecht': 'kam nicht an'}[m.verdict] }}</span>{% endif %}{% endif %}</li>
+          <li class="{% if m.skipped %}muted{% endif %}"><span class="rw-day">{{ m.day }}</span> {% if m.skipped %}{{ m.reason or 'frei' }}{% else %}{{ m.name }}{% if m.logged %} <span class="rw-verdict">nachgetragen</span>{% endif %}{% if m.is_new %} <span class="pill pill-new">Neu</span>{% endif %}{% if m.verdict %} <span class="rw-verdict">{{ verdict_labels[m.verdict] }}</span>{% endif %}{% endif %}
+            {% if m.can_rate %}<details class="rate-each" id="wie-war-{{ m.date }}"><summary aria-label="{{ m.name }} bewerten">Bewerten</summary><div class="day-feedback">{{ rate_buttons(m.uid, m.date, {'zurueck': '/rueckblick?wochen=' ~ v.weeks}) }}</div></details>{% endif %}</li>
           {% endfor %}
         </ul>
       </div>
