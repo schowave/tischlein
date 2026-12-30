@@ -179,7 +179,7 @@
       <div class="day-act">
         {{ quick_actions(d) }}
         {{ day_menu(d) }}
-        {% if d.free and not d.past %}
+        {% if d.free and not d.not_cooked and not d.past %}
         <form data-stay class="inline" method="post" action="/tage/{{ d.date.isoformat() }}/kochen"><input type="hidden" name="woche" value="{{ v.which }}"><button class="btn btn-ghost btn-sm">Doch kochen</button></form>
         {% elif d.portions and not d.past %}
         {% set p = d.portions %}
@@ -195,7 +195,7 @@
       <div class="day-feedback">
         {% if not d.rating %}<span>Wie war's?</span>
         {{ rate_buttons(d.meal.recipe_uid, d.date.isoformat(), {'woche': v.which}) }}
-        {{ not_cooked_button(d.meal.name, d.date.isoformat(), {'woche': v.which}) }}{% endif %}
+        {% if not d.logged %}{{ not_cooked_button(d.meal.name, d.date.isoformat(), {'woche': v.which}) }}{% endif %}{% endif %}
         {% if d.people %}
         <details class="rate-each" id="einzeln-{{ d.date.isoformat() }}">
           <summary>Einzeln bewerten</summary>

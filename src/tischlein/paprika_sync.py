@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zlib
 from base64 import b64encode
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -54,11 +55,16 @@ def urllib_transport(method: str, url: str, headers: Mapping[str, str], body: by
 
 
 def _decode(raw: bytes):
+    """The JSON of an answer, gzip or plain. Anything else (an error page of a proxy, a cut-off
+    download) is a PaprikaError like every other failed request, so callers keep what they have."""
     try:
-        raw = gzip.decompress(raw)
-    except gzip.BadGzipFile:
-        pass
-    data = json.loads(raw)
+        try:
+            raw = gzip.decompress(raw)
+        except gzip.BadGzipFile:
+            pass
+        data = json.loads(raw)
+    except (ValueError, EOFError, OSError, zlib.error) as e:
+        raise PaprikaError(f"Paprika hat keine lesbare Antwort geschickt ({type(e).__name__})") from e
     if isinstance(data, dict) and "error" in data:
         raise PaprikaError(f"Paprika meldet: {data['error']}")
     if isinstance(data, dict) and "result" in data:
@@ -212,7 +218,8 @@ class PaprikaClient:
         """Tell the Paprika apps to pull changes."""
         self._post("sync/notify/")
 
-    def _get(self, path: str):
+    def _get(self, path: str, kind: type = list):
+        """GET from the v2 sync API; the answer must be of `kind` (a list, or a dict for one object)."""
         if self._token is None:
             self.login()
         status, raw = self._transport(
@@ -224,11 +231,16 @@ class PaprikaClient:
             },
             None,
         )
-        return self._check(path, status, raw)
+        result = self._check(path, status, raw)
+        if not isinstance(result, kind) or (
+            kind is list and not all(isinstance(x, dict) and "uid" in x for x in result)
+        ):
+            raise PaprikaError(f"Paprika-Anfrage {path}: unerwartete Antwort ({type(result).__name__})")
+        return result
 
     def change_counters(self) -> dict[str, int]:
         """Paprika's change counters (one cheap request); they grow whenever something changes."""
-        return dict(self._get("sync/status/"))
+        return dict(self._get("sync/status/", dict))
 
     def categories(self) -> dict[str, str]:
         return {c["uid"]: c["name"] for c in self.categories_raw() if not c.get("deleted") and c.get("name")}
@@ -237,7 +249,7 @@ class PaprikaClient:
         return {r["uid"]: r.get("hash", "") for r in self._get("sync/recipes/")}
 
     def recipe(self, uid: str) -> dict:
-        return self._get(f"sync/recipe/{urllib.parse.quote(uid)}/")
+        return self._get(f"sync/recipe/{urllib.parse.quote(uid)}/", dict)
 
     def sync(self, cache: Mapping[str, CachedRecipe], progress: Progress | None = None) -> SyncResult:
         """Fetch changed recipes. `cache` holds the raw recipes from the previous sync.

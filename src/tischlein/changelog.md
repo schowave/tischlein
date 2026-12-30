@@ -5,6 +5,18 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.18.1 · 30.12.2026
+
+## Geändert
+- **Gab’s nicht:** Ein Nachtrag bleibt stehen, „Gab’s nicht“ gilt nur für das geplante Gericht. Bis „Doch gekocht“ lässt sich der Tag nicht bewerten oder umplanen, und „Doch gekocht“ bringt auch den Reste-Tag zurück.
+- **Rezept wählen:** Was schon gegessen ist, bleibt im Plan stehen, auch wenn ihr dasselbe Gericht später in der Woche noch einmal wählt.
+- **Bewerten:** Eine Bewertung zählt nur für das Gericht, das an dem Tag auf dem Tisch stand. Eine veraltete Seite auf einem zweiten Handy bewertet nichts Falsches mehr. Nach einer Bewertung gibt es für die Änderung davor kein „Rückgängig“ mehr.
+- **Allergien:** Tischlein erkennt mehr Zutaten (zum Beispiel Haferflocken und Bier bei Gluten) und versteht auch „Fische“, „Laktoseintoleranz“ oder „Zöliakie“. Den Blick aufs Rezept und auf die Packung ersetzt das weiterhin nicht.
+- **Abneigungen und Muss weg:** „Lauch“ meint nicht mehr Knoblauch, „Reis“ nicht mehr Kartoffelbrei.
+- **Einkaufsliste:** Mengen wie „1 1/2 EL“, „1.000 g“, „ca. 500 g“ und „2 x 400 g“ stimmen. Abgehaktes bleibt abgehakt, wenn das Handy die Liste ohne Netz neu lädt.
+- **Erinnerung am Abend:** Sie kommt auch, wenn ihr die Woche erst später am Abend freigebt oder Home Assistant kurz nicht erreichbar war.
+- **Paprika:** Antwortet Paprika mit etwas Unlesbarem, behält Tischlein seine Rezepte und meldet die Störung.
+
 # 0.18.0 · 29.12.2026
 
 ## Neu

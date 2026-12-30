@@ -51,6 +51,14 @@ def test_parse_line_reads_paprika_formats():
     assert parse_line("1 ½ kg Kartoffeln")["qty"] == 1500 and parse_line("1 ½ kg Kartoffeln")["unit"] == "g"
     assert parse_line("200g Schmand")["qty"] == 200 and parse_line("1 Zehe/n Knoblauch")["name"] == "Knoblauch"
     assert parse_line("2-3 Karotten")["qty"] == 3 and parse_line("Muskat")["qty"] is None
+    amount = lambda line: (parse_line(line)["qty"], parse_line(line)["unit"], parse_line(line)["name"])  # noqa: E731
+    assert amount("1 1/2 EL Öl") == (1.5, "EL", "Öl") and scale_line("1 1/2 EL Öl", 2) == "3 EL Öl"
+    assert amount("1.000 g Kartoffeln") == (1000, "g", "Kartoffeln") and amount("1.5 kg Mehl")[0] == 1500
+    assert amount("0.125 l Sahne") == (125, "ml", "Sahne") and amount("1.200 ml Brühe")[0] == 1200
+    assert amount("ca. 500 g Hackfleisch") == (500, "g", "Hackfleisch")
+    assert amount("2 x 400 g Tomaten") == (800, "g", "Tomaten") and amount("1 1/2-2 EL Öl")[0] == 2
+    assert amount("800-1.000 g Kartoffeln")[0] == 1000 and amount("2x400 g Tomaten")[0] == 800
+    assert amount("ca.500 g Hack")[0] == 500 and amount("3 1/2 l Brühe")[:2] == (3500, "ml")
 
 
 def test_merge_adds_up_scales_and_sorts_by_aisle():

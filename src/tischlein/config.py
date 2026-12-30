@@ -119,7 +119,7 @@ def parse_config(data: dict) -> PlanConfig:
         sync_minutes=int(data.get("abgleich", {}).get("alle_minuten", default.sync_minutes)),
         holiday_state=str(plan.get("feiertage_land", default.holiday_state)),
         pantry=tuple(data.get("einkauf", {}).get("vorrat", default.pantry)),
-        reminder_time=str(remind.get("uhrzeit", default.reminder_time)),
+        reminder_time=_clock(str(remind.get("uhrzeit", default.reminder_time))),
         morning_time=_clock(str(remind.get("morgens", default.morning_time))),
         rating_time=_clock(str(remind.get("bewertung", default.rating_time))),
         draft_time=_weekly(str(remind["entwurf"])) if "entwurf" in remind else default.draft_time,

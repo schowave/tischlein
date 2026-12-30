@@ -24,7 +24,7 @@
 </li>
 {% endmacro %}
 
-<div x-data="shopping('{{ v.which }}', {{ v.state | tojson | forceescape }}, {{ v.bring | tojson | forceescape }})">
+<div x-data="shopping('{{ v.which }}', {{ v.state | tojson | forceescape }}, {{ v.bring | tojson | forceescape }}, {{ stamp }})">
 <section class="title">
   <div>
     <h1>Einkaufsliste</h1>

@@ -22,10 +22,23 @@ document.addEventListener("alpine:init", () => {
     }
   }
 
+  // The ticks as this phone last knew them, per list, with the page they were seen on (the server's
+  // time of rendering it): a list opened again without a connection comes from the cache as it was
+  // when it was loaded, and would show everything ticked since as open.
+  const SEEN = "tischlein-einkauf-stand";
+  function readSeen(which) {
+    try {
+      const seen = JSON.parse(localStorage.getItem(`${SEEN}:${which}`) || "null");
+      return seen && typeof seen.page === "number" && seen.items ? seen : null;
+    } catch {
+      return null;
+    }
+  }
+
   // "Zwiebel, Milch, Brot +2 weitere"
   const names = (list) => (list.length > 4 ? `${list.slice(0, 3).join(", ")} +${list.length - 3} weitere` : list.join(", "));
 
-  Alpine.data("shopping", (which, state, bring) => ({
+  Alpine.data("shopping", (which, state, bring, rendered = 0) => ({
     // {id: {done, by, gone}}; gone = deleted here, kept until the page reloads so Rückgängig can bring it back
     items: Object.fromEntries(Object.entries(state).map(([id, s]) => [id, { ...s, gone: false }])),
     cartOpen: false, name: "", amount: "", error: "", busy: false,
@@ -54,7 +67,29 @@ document.addEventListener("alpine:init", () => {
       return ids.some((id) => this.shown(id, false));
     },
 
+    // remember the ticks of this list for the next time it opens without a connection
+    remember() {
+      const items = Object.fromEntries(this.liveIds().map((id) => [id, { done: this.items[id].done, by: this.items[id].by || "" }]));
+      try {
+        localStorage.setItem(`${SEEN}:${which}`, JSON.stringify({ page: rendered, items }));
+      } catch {
+        /* private mode: then a reload without a connection shows the list as it was loaded */
+      }
+    },
+    liveIds() {
+      return Object.keys(this.items).filter((id) => !this.items[id].gone);
+    },
+
     init() {
+      // the same page again (from the cache, no connection), or an older one: show what this phone
+      // saw on it since, and on top what still waits to be sent. A newer page knows better.
+      const seen = readSeen(which);
+      if (seen && seen.page >= rendered) {
+        for (const [id, s] of Object.entries(seen.items)) {
+          if (this.items[id]) Object.assign(this.items[id], { done: !!s.done, by: s.by || "" });
+        }
+      }
+      for (const { id, done } of readQueue()) if (this.items[id]) this.items[id].done = done;
       addEventListener("online", () => { this.offline = false; this.sync(); });
       addEventListener("offline", () => (this.offline = true));
       document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.sync());
@@ -72,6 +107,7 @@ document.addEventListener("alpine:init", () => {
     async toggle(id, done) {
       this.changedAt = Date.now();  // a poll that started before this must not undo it
       this.items[id].done = done;
+      this.remember();
       try {
         const res = await fetch(`/api/einkauf/${id}/erledigt`, json({ erledigt: done }));
         if (res.ok) {
@@ -130,6 +166,7 @@ document.addEventListener("alpine:init", () => {
           item.done = !!r.done;
           item.by = r.done_by || "";
         }
+        this.remember();
         await this.refreshBring();
       } catch {
         this.offline = !navigator.onLine || this.pending > 0 || this.offline;

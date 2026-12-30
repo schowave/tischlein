@@ -278,8 +278,8 @@ def main() -> None:
     # two weeks back: approved and rated; on Friday the family ate out instead (Nachtrag)
     plan = svc.generate(two_back, today=two_back)
     svc.set_status(two_back, "freigegeben", notify=False)
-    rate_week(svc, plan, today, 0)
     svc.log_cooked(two_back + timedelta(days=4), name="Pizza beim Italiener", person="Anna", today=today)
+    rate_week(svc, svc.eaten(plan), today, 0)  # as eaten: nobody rates the dish the pizza replaced
 
     # last week: Tuesday without lunch, the rest approved and rated
     svc.generate(last_week, today=last_week)

@@ -194,7 +194,8 @@ class Store:
     def last_cooked(self, before: date) -> dict[str, date]:
         """Most recent day each recipe was cooked before `before`: in an approved plan (not as leftovers,
         not on a day with a Nachtrag, which replaces it), as a Nachtrag, or rated (nobody rates what was
-        not on the table, so that counts in a draft too)."""
+        not on the table, so that counts in a draft too; a rating of a dish that has since left its day
+        does not)."""
         rows = self.db.execute(
             "SELECT recipe_uid, MAX(day) FROM ("
             " SELECT m.recipe_uid, m.day FROM meals m JOIN plans p USING (week_start)"
@@ -202,6 +203,7 @@ class Store:
             " AND NOT EXISTS (SELECT 1 FROM cooked c WHERE c.day = m.day)"
             " UNION ALL SELECT recipe_uid, day FROM cooked WHERE recipe_uid IS NOT NULL"
             " UNION ALL SELECT r.recipe_uid, r.day FROM ratings r"
+            " JOIN meals m ON m.day = r.day AND m.recipe_uid = r.recipe_uid AND m.leftovers = 0"
             " WHERE NOT EXISTS (SELECT 1 FROM cooked c WHERE c.day = r.day)"
             ") WHERE day < ? GROUP BY recipe_uid",
             (before.isoformat(),),

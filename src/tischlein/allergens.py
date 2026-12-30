@@ -16,10 +16,10 @@ _FLOUR = (
     "pappardelle fettuccine bucatini tortiglioni bandnudel capellini baguette ciabatta croissant brezel zwieback "
     "panko crouton sojasauce sojasosse keks kuchen biskuit filoteig yufka pita"
 )
-_NUTS = "nuss mandel cashew pistazie marzipan nougat nutella"
+_NUTS = "nuss mandel cashew pistazie marzipan nougat nutella macadamia pecan pekan"
 _DAIRY = (
-    "milch sahne butter käse quark joghurt jogurt schmand rahm fraîche fraiche feta mozzarella parmesan ricotta "
-    "mascarpone skyr molke gouda emmentaler halloumi gorgonzola camembert "
+    "milch sahne butter käse quark joghurt jogurt yogurt yoghurt schmand rahm fraîche fraiche feta mozzarella "
+    "parmesan ricotta mascarpone skyr molke gouda emmentaler halloumi gorgonzola camembert "
     "cheddar pecorino gruyere edamer brie burrata grana manchego raclette tilsiter roquefort creme obers topfen "
     "kefir ayran ghee"
 )
@@ -28,24 +28,26 @@ _DAIRY = (
 _GROUPS: tuple[tuple[str, str, str], ...] = (
     ("erdnuss erdnüsse", "erdnuss", ""),
     (
-        "nuss nüsse schalenfrüchte",
+        "nuss nüsse schalenfrüchte baumnüsse",
         _NUTS,
         "muskatnuss kokosnuss genuss butternuss walnussgroß",
     ),  # "Nüsse" may well mean peanuts too
     (
-        "milch laktose milchprodukte kuhmilch milcheiweiß",
+        "milch laktose lactose milchzucker milchprodukte kuhmilch milcheiweiß",
         _DAIRY,
         "kokosmilch hafermilch mandelmilch sojamilch reismilch erdnussbutter kakaobutter mandelbutter "
-        "leberkäse butternut abrieb",
+        "leberkäse butternut butternuss abrieb oberschenkel oberschale granatapfel",
     ),
     (
-        "gluten weizen getreide",
+        "gluten weizen getreide zöliakie",
         _FLOUR + " weizen dinkel roggen gerste couscous bulgur grieß paniermehl semmel knödel tortilla wrap seitan"
-        " blätterteig pizzateig hefeteig strudelteig fischstäbchen",
-        "mehlig maismehl reismehl mandelmehl kichererbsenmehl kartoffelmehl reisnudel glasnudel johannisbrotkernmehl",
+        " blätterteig pizzateig hefeteig strudelteig fischstäbchen hafer bier malz graupen grünkern emmer einkorn"
+        " kamut",
+        "mehlig maismehl reismehl mandelmehl kichererbsenmehl kartoffelmehl reisnudel glasnudel johannisbrotkernmehl"
+        " schmalz emmentaler küchengarn küchenpapier küchenkrepp schäfer probier bierschinken schlemmer",
     ),
     (
-        "ei eier hühnerei hühnereier",
+        "ei eier hühnerei hühnereier hühnereiweiß",
         "ei eier hühnerei eigelb eiweiß eiklar mayonnaise mayo pfannkuchen",
         "mayoran eiertomaten",
     ),
@@ -56,17 +58,20 @@ _GROUPS: tuple[tuple[str, str, str], ...] = (
         "tintenfisch",
     ),
     (
-        "krebstiere krustentiere garnelen meeresfrüchte",
+        "krebstiere krustentiere garnelen krabben shrimps meeresfrüchte",
         "garnele shrimp krabbe krebs hummer scampi langust meeresfrücht",
         "",
     ),
-    ("weichtiere muscheln", "muschel tintenfisch calamari oktopus austern meeresfrücht", ""),
-    ("soja", "soja tofu edamame miso tempeh", ""),
+    ("weichtiere muscheln tintenfisch", "muschel tintenfisch calamari oktopus austern meeresfrücht", ""),
+    ("soja sojabohnen", "soja tofu edamame miso tempeh", ""),
     ("sesam", "sesam tahin tahini", ""),
     ("sellerie", "sellerie", ""),
     ("senf", "senf", ""),
     ("lupine lupinen", "lupine", ""),
 )
+
+
+_SUFFIX = re.compile(r"[ -]?(allergie|intoleranz|unvertraglichkeit)$")  # folded, see _fold
 
 
 def _fold(text: str) -> str:
@@ -77,11 +82,16 @@ def _fold(text: str) -> str:
 def _parts(word: str) -> tuple[list[str], list[str]]:
     """(parts of words that mean `word`, look-alikes that do not)."""
     w = _fold(word.strip())
+    # "Fische", "Nussallergie", "Laktoseintoleranz": what the family types for a group, not only its names
+    base = _SUFFIX.sub("", w).strip(" -") or w
+    spellings = {w, base}
+    if len(base) > 4:
+        spellings |= {base[:-1] if base.endswith(("n", "e", "s")) else base, base[:-2] if base.endswith("en") else base}
     for names, contains, but in _GROUPS:
-        if w in _fold(names).split():
+        if spellings & set(_fold(names).split()):
             exact = [] if len(w) <= 3 else [w]
             return [*_fold(contains).split(), *exact], _fold(but).split()
-    stem = w[:-1] if len(w) > 4 and w.endswith(("n", "e", "s")) else w
+    stem = base[:-1] if len(base) > 4 and base.endswith(("n", "e", "s")) else base  # "Kiwiallergie" means kiwis
     return [stem], []
 
 

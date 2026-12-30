@@ -38,6 +38,7 @@ USE_UP_DAYS = 14  # an entry of the "Muss weg" list is forgotten after two weeks
 FAULT_AFTER = 3  # failed syncs in a row before the family hears about it
 VOTE = {"gut": 1, "mittel": 0, "schlecht": -1}
 OVERRIDE = "-"  # skipdays marker: cook on this holiday after all
+NO_LEFTOVERS = "gabs_nicht_reste"  # meta "<this>:<day>": the dish the Reste-Tag got after „Gab's nicht“
 log = logging.getLogger(__name__)
 
 
@@ -1000,7 +1001,6 @@ class Tischlein:
         if f"{now:%H:%M}" < self.config.reminder_time or self.store.meta("erinnert_am") == now.date().isoformat():
             return False
         info = self.day_info(now.date() + timedelta(days=1), approved_only=True)
-        self.store.set_meta("erinnert_am", now.date().isoformat())
         tasks = self._message_tasks(info)
         text = ""
         if not info["frei"] and info["gericht"] != "nichts geplant":
@@ -1015,9 +1015,9 @@ class Tischlein:
                     text += f" Für {later['gericht']} am {weekday} heute schon: {t['text']}."
                     tasks.append(t)
         if not text:
-            return False
-        self._post_webhook({"titel": "Tischlein", "nachricht": text.strip(), "morgen": info, "aufgaben": tasks})
-        return True
+            return False  # nothing to say yet: a week approved later this evening still gets its reminder
+        sent = self._post_webhook({"titel": "Tischlein", "nachricht": text.strip(), "morgen": info, "aufgaben": tasks})
+        return self._settle("erinnert_am", now.date().isoformat(), sent)
 
     @staticmethod
     def _message_tasks(info: dict) -> list[dict]:
@@ -1408,7 +1408,7 @@ class Tischlein:
                             if tick == self.draft_tick:
                                 self._fault("entwurf", f"Der Entwurf für die nächste Woche ist ausgefallen: {e}")
                 except Exception:  # noqa: BLE001 - never let the scheduler die
-                    pass
+                    log.exception("Zeitplan: ein Durchlauf ist fehlgeschlagen")
                 if self._auto_stop.wait(60):
                     return
 
@@ -1517,6 +1517,7 @@ class Tischlein:
         _speaks_for_kids). A Neu dish joins the rotation as before, without the announcement."""
         if verdict not in ("gut", "mittel", "schlecht", "nie"):
             raise ValueError("Bewertung: gut, mittel, schlecht oder nie")
+        self._not_called_off(day)
         learned = False
         if verdict == "nie":
             self.store.set_feedback(recipe_uid, "nein")
@@ -1572,6 +1573,17 @@ class Tischlein:
         if meal is None or not meal.recipe_uid or meal.skipped or meal.leftovers:
             raise KeyError(f"Am {day:%d.%m.} gibt es kein Gericht zum Bewerten.")
         return meal
+
+    def rate_dish(self, recipe_uid: str, day: date, verdict: str, person: str = "") -> bool:
+        """A rating from a page: only for the dish that was on the table that day. A page from before
+        the plan changed (another phone) must not rate, or teach Kinder-OK to, a dish nobody ate."""
+        was = self.store.cooked(day, day).get(day)
+        plan = self.store.plan(week_start_of(day))
+        meal = next((m for m in plan.meals if m.day == day and not m.skipped), None) if plan else None
+        eaten = was.recipe_uid if was else (meal.recipe_uid if meal else None)
+        if not recipe_uid or eaten != recipe_uid:
+            raise ValueError("An dem Tag steht inzwischen etwas anderes im Plan. Bitte die Seite neu laden.")
+        return self.rate(recipe_uid, day, verdict, person)
 
     def rate_day(self, day: date, verdict: str, person: str = "") -> str:
         """Rate what was eaten on `day` (the answer to „Wie war's?“). Returns the dish's name."""
@@ -1818,6 +1830,7 @@ class Tischlein:
         if (
             current is None
             or current.skipped
+            or current.leftovers  # eats what the day before cooks, however little time there is
             or (current.recipe_uid in recipes and is_quick(recipes[current.recipe_uid]))
         ):
             return plan
@@ -2173,6 +2186,8 @@ class Tischlein:
         current = next((m for m in plan.meals if m.day == day), None)
         if current is None:
             raise KeyError(f"Kein Tag {day} im Plan")
+        if current.leftovers:
+            raise ValueError("Ein Reste-Tag isst, was davor gekocht wird. Erst „Reste morgen“ zurücknehmen.")
         # every dish shown on this day is out until the round is through: no going back and forth.
         # The round belongs to the dish it left on the day: planned anew, picked, moved or undone, it starts over.
         rounds = self._swap_rounds(week_start)
@@ -2217,6 +2232,17 @@ class Tischlein:
     def _fingerprint(state: dict) -> str:
         return hashlib.sha256(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()
 
+    def _mark(self, week_start: date, state: dict) -> str:
+        """The week as a change left it, ratings included: Rückgängig puts dishes back, and a rating
+        given since belongs to the dish that is there now."""
+        end = week_start + timedelta(days=6)
+        rated = sorted(
+            (r["day"].isoformat(), r["uid"], r["person"], r["verdict"])
+            for r in self.store.ratings()
+            if week_start <= r["day"] <= end
+        )
+        return self._fingerprint({"state": state, "ratings": rated})
+
     @contextmanager
     def _undoable(self, week_start: date):
         """Remember the week as it was before a change, with the message the change sets in the
@@ -2235,7 +2261,7 @@ class Tischlein:
                 "wishes": [u for u in wishes if u not in self.store.wishes()],
                 "at": datetime.now().isoformat(timespec="seconds"),
                 "state": before,
-                "after": self._fingerprint(after),
+                "after": self._mark(week_start, after),
             }
             self.store.set_meta(f"rueckgaengig:{week_start.isoformat()}", json.dumps(record))
 
@@ -2245,7 +2271,7 @@ class Tischlein:
         if not raw:
             return None
         record = json.loads(raw)
-        if record.get("after") != self._fingerprint(self.store.week_state(week_start)):
+        if record.get("after") != self._mark(week_start, self.store.week_state(week_start)):
             return None
         return record
 
@@ -2280,7 +2306,16 @@ class Tischlein:
         meal = next((m for m in plan.meals if m.day == day), None) if plan else None
         return meal.name if meal and meal.recipe_uid and not meal.skipped else ""
 
+    def _not_called_off(self, *days: date) -> None:
+        """A „Gab's nicht“ day keeps its planned dish until „Doch gekocht“: the pages offer nothing else
+        there, and a page from before (another phone) must not plan it anew either."""
+        for day in days:
+            was = self.store.cooked(day, day).get(day)
+            if was and was.nothing:
+                raise ValueError(f"Am {self._wd(day)} gab es das Gericht nicht. „Doch gekocht“ nimmt das zurück.")
+
     def move(self, day: date, to: date, today: date | None = None) -> WeekPlan:
+        self._not_called_off(day, to)
         with self._undoable(week_start_of(day)) as note:
             name = self._dish(self.store.plan(week_start_of(day)), day) or "Der freie Tag"
             plan = self._move(day, to, today)
@@ -2288,24 +2323,28 @@ class Tischlein:
         return plan
 
     def swap(self, week_start: date, day: date) -> WeekPlan:
+        self._not_called_off(day)
         with self._undoable(week_start) as note:
             plan = self._swap(week_start, day)
             note["label"] = f"{self._wd(day)}: jetzt {self._dish(plan, day) or 'nichts Passendes'}"
         return plan
 
     def choose(self, day: date, recipe_uid: str, today: date | None = None) -> WeekPlan:
+        self._not_called_off(day)
         with self._undoable(week_start_of(day)) as note:
             plan = self._choose(day, recipe_uid, today)
             note["label"] = f"{self._dish(plan, day)} am {self._wd(day)}"
         return plan
 
     def set_theme(self, day: date, theme: str | None, today: date | None = None) -> WeekPlan | None:
+        self._not_called_off(day)
         with self._undoable(week_start_of(day)) as note:
             plan = self._set_theme(day, theme, today)
             note["label"] = f"{self._wd(day)}: Thema {self.theme_of(day)}"
         return plan
 
     def set_leftovers(self, day: date, on: bool) -> WeekPlan:
+        self._not_called_off(day)
         with self._undoable(week_start_of(day)) as note:
             plan = self._set_leftovers(day, on)
             nxt = self.next_lunch(plan, day)
@@ -2313,18 +2352,25 @@ class Tischlein:
         return plan
 
     def set_day_free(self, day: date, reason: str) -> WeekPlan | None:
+        self._not_called_off(day)
         with self._undoable(week_start_of(day)) as note:
             plan = self._set_day_free(day, reason)
             note["label"] = f"{self._wd(day)}: kein Mittagessen"
         return plan
 
     def set_day_cooking(self, day: date) -> WeekPlan | None:
+        self._not_called_off(day)
+        plan = self.store.plan(week_start_of(day))
+        if plan and any(m.day == day and not m.skipped for m in plan.meals):
+            # a page from before: planning the day anew would roll a dish that is already there
+            raise ValueError(f"Am {self._wd(day)} wird schon gekocht.")
         with self._undoable(week_start_of(day)) as note:
             plan = self._set_day_cooking(day)
             note["label"] = f"{self._wd(day)}: doch kochen"
         return plan
 
     def set_quick(self, day: date, on: bool) -> WeekPlan | None:
+        self._not_called_off(day)
         with self._undoable(week_start_of(day)) as note:
             plan = self._set_quick(day, on)
             note["label"] = f"{self._wd(day)}: wenig Zeit" if on else f"{self._wd(day)}: wieder normal"
@@ -2352,16 +2398,24 @@ class Tischlein:
                 note["label"] += f", {self._wd(again.day)} jetzt {again.name}"
 
     def set_not_cooked(self, day: date, person: str = "", today: date | None = None) -> str:
-        """„Gab's nicht“: the dish of `day` was not cooked, and nothing took its place. It no longer
-        counts (cooldown, Rückblick). Returns the dish's name; remove_cooked takes it back."""
+        """„Gab's nicht“: the planned dish of `day` was not cooked, and nothing took its place. It no
+        longer counts (cooldown, Rückblick). Returns the dish's name; remove_cooked takes it back."""
         today = today or date.today()
         if day > today:
             raise ValueError("„Gab’s nicht“ geht für heute und vergangene Tage.")
-        meal = self.dish_on(day)
+        plan = self.store.plan(week_start_of(day))
+        meal = next((m for m in plan.meals if m.day == day), None) if plan else None
+        was = self.store.cooked(day, day).get(day)
+        if meal is None or not meal.recipe_uid or meal.skipped or meal.leftovers or (was and was.nothing):
+            raise KeyError(f"Am {day:%d.%m.} gibt es kein geplantes Gericht, das ausfallen könnte.")
+        if was:  # something else was cooked: that is the Nachtrag's story, and it stays
+            raise ValueError(f"Für {self._wd(day)} ist {was.name} nachgetragen. Erst den Nachtrag entfernen.")
         if any(r["uid"] == meal.recipe_uid and r["day"] == day for r in self.store.ratings()):
             raise ValueError(f"{meal.name} ist für diesen Tag schon bewertet, also gab es das.")
         with self._undoable(week_start_of(day)) as note:
             again = self._record_cooked(day, None, "", person, today)
+            # the dish its Reste-Tag got instead, so that „Doch gekocht“ can bring the leftovers back
+            self.store.set_meta(f"{NO_LEFTOVERS}:{day.isoformat()}", (again.recipe_uid or "") if again else "")
             note["label"] = f"{self._wd(day)}: {meal.name} gab es nicht"
             if again:
                 note["label"] += f", {self._wd(again.day)} jetzt {again.name}"
@@ -2372,6 +2426,26 @@ class Tischlein:
             was = self.store.cooked(day, day).get(day)
             self._remove_cooked(day)
             note["label"] = f"{self._wd(day)}: doch gekocht" if was and was.nothing else "Nachtrag entfernt"
+            rest = self._restore_leftovers(day) if was and was.nothing else None
+            if rest:
+                note["label"] += f", Reste wieder am {self._wd(rest.day)}"
+
+    def _restore_leftovers(self, day: date) -> Meal | None:
+        """„Doch gekocht“: the Reste-Tag that „Gab's nicht“ planned anew eats the leftovers again, as
+        long as it still has the dish it got then and nobody ate or rated that."""
+        uid = self.store.meta(f"{NO_LEFTOVERS}:{day.isoformat()}")
+        plan = self.store.plan(week_start_of(day))
+        own = next((m for m in plan.meals if m.day == day), None) if plan and uid else None
+        if own is None or not own.recipe_uid or own.skipped or own.leftovers:
+            return None
+        rest = self.next_lunch(plan, day)
+        if rest is None or rest.recipe_uid != uid or rest.leftovers or rest.chosen:
+            return None
+        if self.store.cooked(rest.day, rest.day):
+            return None
+        if any(r["uid"] == uid and r["day"] == rest.day for r in self.store.ratings()):
+            return None
+        return self.next_lunch(self._set_leftovers(day, True), day)
 
     # Moving, picking, themes, leftovers -------------------------------------------
 
@@ -2571,11 +2645,22 @@ class Tischlein:
             reason="; ".join(["Von Hand gewählt", *hints]),
             chosen=True,
         )
+        # what was eaten stays as it was, also the same dish or the Neu dish earlier in the week
+        rated = {(x["uid"], x["day"]) for x in self.store.ratings()}
         keep = {
             m.day: m
             for m in plan.meals
-            if m.day != day and m.recipe_uid != r.uid and not (is_new and m.is_new and not m.chosen)
+            if m.day != day
+            and (
+                m.day < today
+                or (m.recipe_uid, m.day) in rated
+                or (m.recipe_uid != r.uid and not (is_new and m.is_new and not m.chosen))
+            )
         }
+        for m in plan.meals:  # and the leftovers of a dish that stays are eaten as planned
+            cooks = any(k.recipe_uid == m.recipe_uid and not k.leftovers and k.day < m.day for k in keep.values())
+            if m.leftovers and m.day != day and cooks:
+                keep[m.day] = m
         keep[day] = meal
         plan.meals = self._plan(week_start, keep=keep)
         self._save(plan)

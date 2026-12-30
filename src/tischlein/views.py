@@ -669,8 +669,9 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
     top = max(themes.values(), default=0)
 
     counts = {"gut": 0, "mittel": 0, "schlecht": 0}
-    for v in verdict_of.values():  # per meal, however many people rated it
-        counts[v] += 1
+    for m in meals:  # per meal, however many people rated it; not what has since left its day
+        if (m.recipe_uid, m.day) in verdict_of:
+            counts[verdict_of[m.recipe_uid, m.day]] += 1
 
     last = svc.store.last_cooked(today + timedelta(days=1))
     loved = {r["uid"] for r in svc.store.ratings() if r["verdict"] == "gut"}
@@ -686,7 +687,7 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
 
     weeks_out = []
     for p in sorted(plans, key=lambda p: p.week_start, reverse=True):
-        if not any(m in meals or m in unconfirmed for m in p.meals):
+        if not any(m in meals or m in unconfirmed or (m.logged and m.skipped) for m in p.meals):
             continue  # nothing cooked that week (all free, or still ahead): nothing to look back on
         weeks_out.append(
             {
@@ -707,6 +708,7 @@ def review_view(svc: Tischlein, today: date, weeks: int) -> dict:
                         "date": m.day.isoformat(),
                         "unconfirmed": m in unconfirmed,
                         "not_cooked": m.logged and m.skipped,
+                        "can_skip": m in unconfirmed,  # „Gab's nicht“ is about the planned dish
                         "can_rate": (m in meals or m in unconfirmed)
                         and bool(m.recipe_uid)
                         and (m.recipe_uid, m.day) not in verdict_of

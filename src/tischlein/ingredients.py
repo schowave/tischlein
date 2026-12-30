@@ -17,8 +17,17 @@ def _forms(word: str) -> tuple[set[str], bool]:
     w = word.casefold()
     if len(w) <= 3:  # "Ei": only "ei" and "eier", never "ein" or "eis"
         return {w, w + "er"}, False
-    stem = w[:-1] if w.endswith(("n", "e", "s")) else w
+    # "Reis" keeps its s: the stem "rei" would find "Kartoffelbrei" and "glutenfrei"
+    stem = w[:-1] if len(w) > 4 and w.endswith(("n", "e", "s")) else w
     return {w, stem, stem + "n", stem + "en", stem + "e", stem + "s", stem + "er"}, True
+
+
+# Foods of their own that end like another one: "Lauch" is not "Knoblauch". They match only as themselves.
+# ("Knoblauchbutter" is butter all the same: only the food itself is meant, in the singular or plural.)
+_OWN = re.compile(
+    r"^(?:knoblauch|schnittlauch|bärlauch|kichererbse|süsskartoffel|kokosmilch|mandelmilch|hafermilch|sojamilch|"
+    r"erdnussbutter|kakaobutter|muskatnuss|kokosnuss)(?:n|en|e|s)?$"
+)
 
 
 def naming(words: Iterable[str], index: Mapping[str, list[str]]) -> dict[str, frozenset[str]]:
@@ -34,7 +43,8 @@ def naming(words: Iterable[str], index: Mapping[str, list[str]]) -> dict[str, fr
             tokens = _tokens(name)
             for w, forms in parts.items():
                 if forms and all(
-                    any(t in f or (compound and any(t.endswith(x) for x in f)) for t in tokens) for f, compound in forms
+                    any(t in f or (compound and not _OWN.match(t) and any(t.endswith(x) for x in f)) for t in tokens)
+                    for f, compound in forms
                 ):
                     found.add(w)
         if found:

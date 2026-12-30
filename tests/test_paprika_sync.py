@@ -101,3 +101,38 @@ def test_login_failure_is_reported_without_password():
     with pytest.raises(PaprikaError, match="Anmeldung fehlgeschlagen") as exc:
         client(fake).sync({})
     assert "geheim" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        b"<html>502 Bad Gateway</html>",
+        b"",
+        gzip.compress(b'{"result": []}')[:-6],
+        gzip.compress(b'{"result": []}')[:12] + b"\xff" * 12,
+        b'{"result": {"uid": "a"}}',
+        b"[1, 2]",
+        b'{"result": [{"hash": "x"}]}',
+    ],
+)
+def test_an_answer_that_is_no_recipe_list_is_a_paprika_error(answer):
+    """A proxy's error page, an empty or cut-off download, the wrong shape: the caller keeps what it has."""
+
+    def transport(method, url, headers, body):
+        if url.endswith("account/login/"):
+            return 200, b'{"result": {"token": "T"}}'
+        return 200, answer
+
+    with pytest.raises(PaprikaError):
+        client(transport).sync({})
+    with pytest.raises(PaprikaError):
+        client(lambda *a: (200, b"<html>login</html>")).login()
+
+
+def test_the_service_keeps_its_recipes_when_paprika_answers_nonsense():
+    from test_familie import build
+
+    svc = build(paprika=client(lambda *a: (200, b"<html>502 Bad Gateway</html>")))
+    before = len(svc.store.recipes())
+    assert "keine lesbare Antwort" in svc.try_sync_paprika()
+    assert len(svc.store.recipes()) == before and "lesbare" in svc.store.meta("last_sync_error")

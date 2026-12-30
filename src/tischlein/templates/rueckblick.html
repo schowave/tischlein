@@ -58,7 +58,7 @@
           {% for m in w.meals %}
           <li class="{% if m.skipped %}muted{% endif %}"><span class="rw-day">{{ m.day }}</span> {% if m.skipped %}{{ m.reason or 'frei' }}{% else %}{{ m.name }}{% if m.logged %} <span class="rw-verdict">nachgetragen</span>{% endif %}{% if m.is_new %} <span class="pill pill-new">Neu</span>{% endif %}{% if m.verdict %} <span class="rw-verdict">{{ verdict_labels[m.verdict] }}</span>{% endif %}{% if m.unconfirmed %} <span class="rw-verdict">nicht bestätigt</span>{% endif %}{% endif %}
             {% if m.not_cooked %}<form data-stay class="inline" method="post" action="/nachtrag/{{ m.date }}/entfernen"><input type="hidden" name="zurueck" value="/rueckblick?wochen={{ v.weeks }}"><button class="btn btn-sm btn-ghost">Doch gekocht</button></form>{% endif %}
-            {% if m.can_rate %}<details class="rate-each" id="wie-war-{{ m.date }}"><summary aria-label="{{ m.name }} bewerten">Bewerten</summary><div class="day-feedback">{{ rate_buttons(m.uid, m.date, {'zurueck': '/rueckblick?wochen=' ~ v.weeks}) }}{{ not_cooked_button(m.name, m.date, {'zurueck': '/rueckblick?wochen=' ~ v.weeks}) }}</div></details>{% endif %}</li>
+            {% if m.can_rate %}<details class="rate-each" id="wie-war-{{ m.date }}"><summary aria-label="{{ m.name }} bewerten">Bewerten</summary><div class="day-feedback">{{ rate_buttons(m.uid, m.date, {'zurueck': '/rueckblick?wochen=' ~ v.weeks}) }}{% if m.can_skip %}{{ not_cooked_button(m.name, m.date, {'zurueck': '/rueckblick?wochen=' ~ v.weeks}) }}{% endif %}</div></details>{% endif %}</li>
           {% endfor %}
         </ul>
       </div>

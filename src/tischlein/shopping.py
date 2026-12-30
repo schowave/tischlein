@@ -165,7 +165,14 @@ UNITS = {
     "stange": ("Stange", 1),
     "stangen": ("Stange", 1),
 }
-_QTY = re.compile(r"^\s*(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?|[½¼¾⅓⅔])(?:\s*([½¼¾]))?(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*")
+# amount, then a fraction after it ("1 ½", "1 1/2"), then the upper end of a range ("2-3")
+_QTY = re.compile(
+    r"^\s*(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?|[½¼¾⅓⅔])(?:\s*([½¼¾⅓⅔])|\s+(\d+\s*/\s*\d+))?"
+    r"(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*"
+)
+_ABOUT = re.compile(r"^(?:ca\.\s*|(?:ca|circa|etwa|ungefähr)\s+)(?=[\d½¼¾⅓⅔])", re.I)
+_TIMES = re.compile(r"^(\d+)\s*[x×]\s*(?=\d)", re.I)  # "2 x 400 g Tomaten"
+_THOUSANDS = re.compile(r"^[1-9]\d{0,2}\.\d{3}$")  # "1.000 g": the dot groups, it is no decimal point
 _MARKER = re.compile(r"\((?:n|en|e|er|s)\)|/(?:n|en|e|er|s)\b", re.I)
 
 # aisle by keyword; checked in this order, first hit wins
@@ -425,17 +432,27 @@ def split_entry(text: str) -> tuple[str, str]:
 
 def parse_line(line: str) -> dict:
     """'1 Zwiebel(n), klein geschnitten' -> {qty: 1.0, unit: '', name: 'Zwiebel', plural: 'n', note: ...}."""
-    rest, qty = line.strip(), None
+    rest, qty, times = _ABOUT.sub("", line.strip()), None, 1
+    packs = _TIMES.match(rest)
+    if packs:
+        times, rest = int(packs.group(1)), rest[packs.end() :]
     m = _QTY.match(rest)
+    grouped = False
     if m:
-        if m.group(3):  # a range "1½-2" counts as its upper end
-            qty = _number(m.group(3))
+        if m.group(4):  # a range "1½-2" counts as its upper end
+            grouped = bool(_THOUSANDS.match(m.group(4)))
+            qty = _number(m.group(4))
         else:
-            qty = _number(m.group(1)) + (FRACTIONS[m.group(2)] if m.group(2) else 0)
+            grouped = bool(_THOUSANDS.match(m.group(1)))
+            extra = FRACTIONS[m.group(2)] if m.group(2) else _number(m.group(3)) if m.group(3) else 0
+            qty = _number(m.group(1)) + extra
+        qty *= times
         rest = rest[m.end() :]
     unit = ""
     um = re.match(r"([A-Za-zÄÖÜäöüß]+)\.?(?:\(n\)|/n)?(?:,)?\s+", rest)
     if um and um.group(1).casefold() in UNITS and qty is not None:
+        if grouped and um.group(1).casefold() in ("g", "gramm", "ml"):  # nobody weighs a thousandth of a gram
+            qty *= 1000
         unit, factor = UNITS[um.group(1).casefold()]
         qty *= factor
         rest = rest[um.end() :]

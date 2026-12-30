@@ -7,6 +7,7 @@ import io
 import os
 import re
 import secrets
+import time
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -430,7 +431,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
 
     @app.post("/tage/{day}/frei")
     def ui_day_free(day: date, grund: str = Form(""), woche: str | None = Form(None)):
-        service.set_day_free(day, grund)
+        guard(service.set_day_free, day, grund)
         return to_day(woche, day, note=True)
 
     @app.post("/tage/{day}/portionen")
@@ -449,7 +450,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
 
     @app.post("/tage/{day}/schnell")
     def ui_day_quick(day: date, an: int = Form(...), woche: str | None = Form(None)):
-        service.set_quick(day, bool(an))
+        guard(service.set_quick, day, bool(an))
         return to_day(woche, day, note=True)
 
     @app.get("/kochen/{day}", response_class=HTMLResponse)
@@ -462,7 +463,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
 
     @app.post("/tage/{day}/kochen")
     def ui_day_cook(day: date, woche: str | None = Form(None)):
-        service.set_day_cooking(day)
+        guard(service.set_day_cooking, day)
         return to_day(woche, day, note=True)
 
     # Week: moving, picking, themes, leftovers, Nachträge ----------------------------
@@ -515,7 +516,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
 
     @app.post("/nachtrag/{day}/entfernen")
     def ui_remove_cooked(day: date, woche: str | None = Form(None), zurueck: str = Form("")):
-        service.remove_cooked(day)
+        guard(service.remove_cooked, day)
         if zurueck.startswith("/rueckblick"):
             return RedirectResponse(zurueck, status_code=303)
         return to_day(woche, day, note=True)
@@ -544,7 +545,7 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
             person = next((m["shown"] for m in service.family() if m["id"] == fuer), "")
             if not person:
                 raise HTTPException(404, "Diese Person gibt es nicht mehr.")
-        learned = guard(service.rate, rezept_uid, tag, urteil, person)
+        learned = guard(service.rate_dish, rezept_uid, tag, urteil, person)
         if zurueck.startswith("/rueckblick"):
             return RedirectResponse(zurueck, status_code=303)
         r = back(woche)
@@ -580,7 +581,9 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     @app.get("/einkauf", response_class=HTMLResponse)
     def shopping_page(request: Request, woche: str = "aktuell", hinweis: str | None = None):
         v = shopping_view(service, week(woche), woche)
-        return render(request, "einkauf.html", {"v": v, "nav": "einkauf", "hinweis": hinweis})
+        # the page's age in the browser's unit: opened offline from the cache, einkauf.js knows it is old
+        stamp = int(time.time() * 1000)
+        return render(request, "einkauf.html", {"v": v, "nav": "einkauf", "hinweis": hinweis, "stamp": stamp})
 
     @app.post("/einkauf/{which}/erzeugen")
     def shopping_generate(which: str):

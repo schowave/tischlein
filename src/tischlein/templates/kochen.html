@@ -48,7 +48,7 @@
   {% if v.can_rate %}
   <section class="panel cook-rate" aria-labelledby="rate-h">
     <h2 id="rate-h">Wie war's?</h2>
-    <div class="day-feedback">{{ rate_buttons(v.meal.recipe_uid, v.meal.day.isoformat(), {}) }}{{ not_cooked_button(v.meal.name, v.meal.day.isoformat(), {}) }}</div>
+    <div class="day-feedback">{{ rate_buttons(v.meal.recipe_uid, v.meal.day.isoformat(), {}) }}{% if not v.meal.logged %}{{ not_cooked_button(v.meal.name, v.meal.day.isoformat(), {}) }}{% endif %}</div>
   </section>
   {% endif %}
 </div>

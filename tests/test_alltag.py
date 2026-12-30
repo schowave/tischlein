@@ -114,7 +114,13 @@ def test_gut_for_a_kinder_ok_dish_and_ging_so_change_nothing(svc):
 
 def test_rating_page_says_kinder_ok_with_a_way_back(svc):
     client = TestClient(create_app(svc, auto_sync=False), follow_redirects=False)
-    r = client.post("/bewertung", data={"rezept_uid": "h2", "tag": MONDAY.isoformat(), "urteil": "gut"})
+    stale = {"rezept_uid": "h2", "tag": MONDAY.isoformat(), "urteil": "gut"}
+    assert client.post("/bewertung", data=stale).status_code == 400  # not on the table that day
+    assert client.post("/bewertung", data={**stale, "rezept_uid": "gibtsnicht", "urteil": "nie"}).status_code == 400
+    assert not svc.store.ratings() and not svc.store.feedback()
+    svc.generate(MONDAY)
+    svc.choose(MONDAY, "h2", today=MONDAY)
+    r = client.post("/bewertung", data=stale)
     assert "gelernt=h2" in r.headers["location"]
     page = client.get(r.headers["location"]).text
     assert "Lauch-Hähnchen ist jetzt Kinder-OK" in page and "/rezepte/h2/kinder-ok-zurueck" in page
@@ -229,6 +235,9 @@ def test_message_times_come_from_the_config():
     assert parse_config({}).draft_time == (4, "17:00")
     with pytest.raises(ValueError):
         parse_config({"erinnerung": {"entwurf": "fr"}})
+    assert parse_config({"erinnerung": {"uhrzeit": "7:30"}}).reminder_time == "07:30"  # compared as text, read by ICS
+    with pytest.raises(ValueError):
+        parse_config({"erinnerung": {"uhrzeit": "25:00"}})
 
 
 # Wunschliste ------------------------------------------------------------------------

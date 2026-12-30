@@ -293,14 +293,17 @@ def test_day_info_and_reminder(svc, monkeypatch):
 
     sent = []
     svc.webhook_url = "http://ha/webhook"
-    monkeypatch.setattr(svc, "_post_webhook", sent.append)
+    up = [True]  # whether Home Assistant takes the message
+    monkeypatch.setattr(svc, "_post_webhook", lambda p: bool(up[0] and (sent.append(p) or True)))
     monkeypatch.setattr(svc, "_post_async", lambda p, ok=None: (sent.append(p), ok and ok()))
     sunday_evening = datetime(2026, 11, 15, 18, 5)
     assert svc.reminder_tick(sunday_evening) is False  # plan is only a draft
-    svc.set_status(MONDAY, "freigegeben")
-    svc.store.set_meta("erinnert_am", "")
+    svc.set_status(MONDAY, "freigegeben")  # later that evening: the reminder still comes
     assert svc.reminder_tick(datetime(2026, 11, 15, 17, 0)) is False  # too early
     assert sent[0]["art"] == "freigabe" and "freigegeben" in sent[0]["nachricht"]  # the approval itself
+    up[0] = False
+    assert svc.reminder_tick(sunday_evening) is False and len(sent) == 1  # Home Assistant is away: again in a minute
+    up[0] = True
     assert svc.reminder_tick(sunday_evening) is True
     assert "Morgen gibt's" in sent[1]["nachricht"] and "Tiefkühlware" in sent[1]["nachricht"]
     assert svc.reminder_tick(sunday_evening) is False  # once a day

@@ -83,6 +83,30 @@ BROWSER = {"accept": "text/html,application/xhtml+xml"}
         ("Nüsse", "1 Butternusskürbis", False),
         ("Kiwi", "Kiwis", True),
         ("Meeresfrüchte", "Garnelen", True),
+        ("Gluten", "100 g Haferflocken", True),
+        ("Gluten", "330 ml Bier", True),
+        ("Gluten", "100 g Graupen", True),
+        ("Gluten", "1 EL Schweineschmalz", False),
+        ("Gluten", "Küchengarn", False),
+        ("Nüsse", "50 g Macadamia", True),
+        ("Milch", "150 g Yogurt", True),
+        ("Milch", "4 Hähnchenoberschenkel", False),
+        ("Milch", "1 Granatapfel", False),
+        # what the family types instead of the group's name
+        ("Fische", "200 g Lachs", True),
+        ("Lactose", "200 ml Sahne", True),
+        ("Laktoseintoleranz", "200 ml Sahne", True),
+        ("Milchzucker", "100 g Emmentaler", True),
+        ("Zöliakie", "400 g Spaghetti", True),
+        ("Nussallergie", "Walnüsse", True),
+        ("Gluten", "100 g Emmentaler", False),
+        ("Eis", "1 Ei", False),
+        ("Kiwiallergie", "2 Kiwis", True),
+        ("Gluten", "Schäferpastete", False),
+        ("Gluten", "Schlemmerfilet", False),
+        ("Gluten", "200 g Bierschinken", False),
+        ("Gluten", "Malzbier", True),
+        ("Milch", "800 g Rinderoberschale", False),
     ],
 )
 def test_allergies_find_the_foods_that_contain_them(word, ingredient, hit):
@@ -128,6 +152,28 @@ def test_dislikes_of_each_person_count_next_to_the_common_ones(svc):
     with pytest.raises(ValueError, match="gibt es schon"):
         svc.add_member("ben")
     assert ingredients.naming(["Crème fraîche"], {"a": ["Crème fraîche"], "b": ["Creme"]}).keys() == {"a"}
+
+
+@pytest.mark.parametrize(
+    ("word", "found"),
+    [
+        ("Reis", {"Reis", "Basmatireis"}),  # not "Kartoffelbrei", not "glutenfrei"
+        ("Lauch", {"Lauch"}),  # not "Knoblauch", not "Schnittlauch"
+        ("Erbsen", {"Erbsen"}),
+        ("Pilze", {"Steinpilze"}),
+        ("Knoblauch", {"Knoblauch"}),
+        ("Kichererbsen", {"Kichererbsen"}),
+        ("Milch", {"Milch"}),
+        ("Butter", {"Knoblauchbutter"}),  # an own food only as itself; what starts with it is still a compound
+    ],
+)
+def test_a_word_finds_its_own_food_and_no_look_alike(word, found):
+    foods = (
+        "Reis Basmatireis Kartoffelbrei Lauch Knoblauch Schnittlauch Erbsen Kichererbsen Steinpilze Milch Kokosmilch "
+        "Knoblauchbutter"
+    ).split()
+    index = {f: [f] for f in [*foods, "Hefe glutenfrei"]}
+    assert set(ingredients.naming([word], index)) == found
 
 
 # Muss weg, angebrochene Packungen ---------------------------------------------------------
