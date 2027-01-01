@@ -31,6 +31,7 @@ class PlanConfig:
     kid_tag: str = "Kinder-OK"
     new_tag: str = "Neu"
     main_tag: str = "Hauptspeisen"
+    cake_tag: str = "Kuchen"
     portions: int = 4  # portions planned per meal unless changed for one day; recipes are scaled to it
     new_slot: int | None = 3
     cooldown_weeks: int = 2
@@ -111,6 +112,7 @@ def parse_config(data: dict) -> PlanConfig:
         kid_tag=plan.get("kinder_tag", default.kid_tag),
         new_tag=plan.get("neu_tag", default.new_tag),
         main_tag=plan.get("hauptspeise_tag", default.main_tag),
+        cake_tag=plan.get("kuchen_tag", default.cake_tag),
         portions=int(plan.get("portionen", default.portions)),
         new_slot=_weekday(new_slot) if new_slot else None,
         cooldown_weeks=int(plan.get("cooldown_wochen", default.cooldown_weeks)),

@@ -574,6 +574,34 @@ def test_browsing_food_with_love_keeps_dishes_that_really_have_the_ingredient(sv
     assert "kein Hauptgericht" in client.get("/ideen?suche=quitte&quelle=foodwithlove").text
 
 
+@pytest.mark.parametrize(
+    ("source", "cake", "dish"),
+    [
+        ("chefkoch", "tags=92", "minimumRating=4"),
+        ("eatsmarter", "main_category_property%3AKuchen", "meals_property%3AMittagessen"),
+        ("cookidoo", "facetFilters=%5B%22categories.id%3AVrkNavCategory-RPF-013%22%5D", "rating%3E%3D4"),
+        ("foodwithlove", "categories=44", "categories=50"),
+    ],
+)
+def test_browsing_cakes_asks_each_source_for_cakes_only(svc, source, cake, dish):
+    asked = []
+    svc._cookidoo_key = {"app": "A", "key": "k", "index": "i", "until": datetime.now().timestamp() + 9999}
+    svc.web_get = lambda url, size, types=(): (asked.append(url), (b"{}", "application/json"))[1]
+    svc.search_web("apfel", source, "kuchen")
+    svc.search_web("apfel", source)
+    assert cake in asked[0] and cake not in asked[1] and dish in asked[1]
+
+
+def test_browsing_cakes_keeps_the_switch_on_every_link(svc):
+    svc.web_get = lambda url, size, types=(): (json.dumps(HITS).encode(), "application/json")
+    client = TestClient(create_app(svc, auto_sync=False))
+    page = client.get("/ideen?suche=apfel&quelle=chefkoch&art=kuchen").text
+    assert "nur Kuchen und Gebäck mit mindestens 4 Sternen" in page
+    assert 'name="art" value="kuchen"' in page and "Lauchgemuese.html&amp;art=kuchen" in page
+    assert "/ideen?suche=apfel&amp;quelle=cookidoo&amp;art=kuchen" in page
+    assert 'name="art" value="gericht"' in client.get("/ideen?art=quatsch").text
+
+
 def test_browsing_an_unknown_source_falls_back_to_chefkoch(svc):
     asked = []
     svc.web_get = lambda url, size, types=(): (asked.append(url), (json.dumps(HITS).encode(), "application/json"))[1]

@@ -71,6 +71,8 @@ PRODUCE: tuple[Produce, ...] = (
     _p("Kirschen", 6, 8, "kirsche kirschen"),
 )
 
+FOR_CAKE = frozenset({"Rhabarber", "Erdbeeren", "Zwetschgen", "Kirschen", "Kürbis"})  # suggested when browsing cakes
+
 # frozen, tinned, dried, ground to powder: not bound to the season
 _PRESERVED = re.compile(
     r"\b(tk|tiefkühl\w*|tiefgekühlt\w*|tiefgefroren\w*|gefroren\w*|gefr|dose|dosen|glas|getrocknet\w*|eingelegt\w*"

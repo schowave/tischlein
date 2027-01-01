@@ -573,9 +573,11 @@ def choose_view(svc: Tischlein, day: date, mode: str, query: str, today: date) -
     }
 
 
-def web_view(svc: Tischlein, url: str) -> dict:
-    """Preview of a Web-Rezept: the recipe, or why it cannot be read; and whether it is in Paprika."""
-    v = {"url": url, "recipe": None, "error": "", "existing": None, "categories": []}
+def web_view(svc: Tischlein, url: str, kind: str = "") -> dict:
+    """Preview of a Web-Rezept: the recipe, or why it cannot be read; and whether it is in Paprika.
+    A cake (kind "kuchen") is offered no category and no day that would make it a lunch."""
+    cake = kind == "kuchen"
+    v = {"url": url, "recipe": None, "error": "", "existing": None, "categories": [], "days": [], "cake": cake}
     v["can_write"] = svc.paprika is not None
     if not url.strip():
         v["error"] = "Kein Link angegeben."
@@ -590,6 +592,9 @@ def web_view(svc: Tischlein, url: str) -> dict:
     preset = {cfg.new_tag, cfg.main_tag} | ({recipe["theme"]} if recipe.get("theme") else set())
     v["recipe"] = recipe
     v["existing"] = v["existing"] or svc.find_source(recipe["source_url"])
+    if cake:
+        v["categories"] = [{"name": c, "on": c == cfg.cake_tag} for c in (cfg.cake_tag, cfg.new_tag, cfg.kid_tag)]
+        return v
     v["categories"] = [{"name": c, "on": c in preset} for c in svc.web_categories()]
     days = svc.web_plan_days()
     planned = any(d["dish"] for d in days)
@@ -606,14 +611,18 @@ def web_view(svc: Tischlein, url: str) -> dict:
     return v
 
 
-def ideas_view(svc: Tischlein, query: str = "", today: date | None = None, source: str = "") -> dict:
+def ideas_view(svc: Tischlein, query: str = "", today: date | None = None, source: str = "", kind: str = "") -> dict:
     cfg = svc.config
     feedback = svc.store.feedback()
     source = source if source in webrecipe.SOURCES else "chefkoch"
+    kind = kind if kind in webrecipe.KINDS else "gericht"
+    produce = season.in_season((today or date.today()).month)
+    if kind == "kuchen":
+        produce = [p for p in produce if p in season.FOR_CAKE]
     results, search_error = [], ""
     if query.strip():
         try:
-            results = svc.search_web(query, source)
+            results = svc.search_web(query, source, kind)
         except ValueError as e:
             search_error = str(e)
 
@@ -624,7 +633,9 @@ def ideas_view(svc: Tischlein, query: str = "", today: date | None = None, sourc
         "search_error": search_error,
         "source": source,
         "sources": webrecipe.SOURCES,
-        "season": season.in_season((today or date.today()).month)[:8],
+        "kind": kind,
+        "kinds": webrecipe.KINDS,
+        "season": produce[:8],
         "supply": svc.theme_supply(),
         "trial": sorted(trial, key=lambda r: r.name.casefold())[:6],
         "trial_count": len(trial),

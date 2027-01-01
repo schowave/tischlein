@@ -90,7 +90,8 @@ Das Prinzip ist „Sous-Chef“: Tischlein schlägt vor, die Familie gibt frei.
 - **Stöbern bei Chefkoch, Eat Smarter, Cookidoo und Food with Love:** Gericht oder Zutat suchen, Treffer mit Foto,
   Sternen und Zeit sehen. Chefkoch ab 4 Sternen und ohne Plus-Rezepte, Eat Smarter nur
   Mittagsgerichte, mit Kalorien, Cookidoo ab 4 Sternen, Food with Love
-  nur Hauptgerichte und Beilagen (ohne Sterne). Ein Tipp öffnet die Vorschau, von dort geht
+  nur Hauptgerichte und Beilagen (ohne Sterne). „Kuchen“ sucht bei allen vieren stattdessen Kuchen und
+  Gebäck, die nie in den Wochenplan kommen. Ein Tipp öffnet die Vorschau, von dort geht
   es nach Paprika. Rezepte von Cookidoo und Food with Love bringen ihre Thermomix-Schritte und Tipps mit.
 - **Vorschläge prüfen:** Das LLM schlägt für Rezepte ohne Thema ein Thema und ohne Kochzeit eine
   Zeit vor; ihr bestätigt pro Zeile oder alles auf einmal. Neue Rezepte fragt Tischlein nach dem
@@ -204,6 +205,7 @@ Import/Export im Paprika-Format exportieren und die Datei auf der Startseite hoc
 | `plan.kinder_tag` | `Kinder-OK` | Kategorie für Gerichte, die die Kinder essen |
 | `plan.neu_tag` | `Neu` | Kategorie für Rezepte zum Ausprobieren |
 | `plan.hauptspeise_tag` | `Hauptspeisen` | Nur solche Gerichte (oder mit Thema) kommen in den Neu-Slot |
+| `plan.kuchen_tag` | `Kuchen` | Kategorie für Kuchen, die ihr beim Stöbern übernehmt; sie kommen nicht in den Wochenplan |
 | `plan.portionen` | `4` | So viele Portionen plant Tischlein pro Gericht; die Einkaufsliste rechnet die Rezepte darauf um, pro Tag änderbar |
 | `plan.neu_slot` | `do` | Wochentag des Neu-Slots, `""` schaltet ihn ab |
 | `plan.cooldown_wochen` | `2` | Mindestabstand, bevor ein Gericht wiederkommt |

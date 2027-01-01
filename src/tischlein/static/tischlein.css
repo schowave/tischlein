@@ -718,8 +718,8 @@ details[open] summary { color: var(--text); }
 .browse { margin-bottom: var(--gap); }
 .browse .choose-free { max-width: 640px; }
 @media (max-width: 640px) { /* four sources do not fit in one row */
-  .browse .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; border-radius: 25px; }
-  .browse .seg a { justify-content: center; }
+  .browse .seg.end { display: grid; grid-template-columns: 1fr 1fr; width: 100%; border-radius: 25px; }
+  .browse .seg.end a { justify-content: center; }
 }
 .browse-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
 .browse-list a { display: flex; gap: 12px; align-items: center; min-height: 80px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-row); text-decoration: none; color: inherit; }

@@ -730,9 +730,10 @@ class Tischlein:
     # Web-Rezepte -----------------------------------------------------------------
 
     def web_categories(self) -> list[str]:
-        """Categories offered in the preview: family tags first, then the themes."""
+        """Categories offered in the preview: family tags first, then the themes, cake last."""
         cfg = self.config
-        return [cfg.new_tag, cfg.main_tag, cfg.kid_tag, *cfg.themes]
+        names = [cfg.new_tag, cfg.main_tag, cfg.kid_tag, *cfg.themes, cfg.cake_tag]
+        return list(dict.fromkeys(names))
 
     def find_source(self, url: str) -> Recipe | None:
         """A recipe in the collection that came from this page (same link without tracking parts)."""
@@ -2132,9 +2133,10 @@ class Tischlein:
 
     # Stöbern -----------------------------------------------------------------------
 
-    def search_web(self, query: str, source: str = "chefkoch") -> list[dict]:
+    def search_web(self, query: str, source: str = "chefkoch", kind: str = "gericht") -> list[dict]:
         """Browse Chefkoch (at least 4 stars, no paid recipes), Eat Smarter (lunch dishes), Cookidoo
-        (at least 4 stars) or Food with Love (main dishes). Results are not kept; what the family
+        (at least 4 stars) or Food with Love (main dishes); with kind
+        "kuchen" their cakes instead. Results are not kept; what the family
         takes goes the way of every Web-Rezept. Raises ValueError when the search does not answer."""
         query = " ".join(query.split())[:80]
         if not query:
@@ -2144,15 +2146,15 @@ class Tischlein:
             raise ValueError("Diese Quelle kennt Tischlein nicht.")
         try:
             if source == "cookidoo":
-                results = self._search_cookidoo(query)
+                results = self._search_cookidoo(query, kind)
             elif source == "eatsmarter":
-                body, _ = self.web_get(webrecipe.search_url(query, source), 2_000_000, ("text/html",))
+                body, _ = self.web_get(webrecipe.search_url(query, source, kind), 2_000_000, ("text/html",))
                 results = webrecipe.eatsmarter_results(body.decode("utf-8", "replace"))
             elif source == "foodwithlove":
-                body, _ = self.web_get(webrecipe.search_url(query, source), 5_000_000, ("application/json",))
+                body, _ = self.web_get(webrecipe.search_url(query, source, kind), 5_000_000, ("application/json",))
                 results = webrecipe.foodwithlove_results(json.loads(body), query)
             else:
-                body, _ = self.web_get(webrecipe.search_url(query), 2_000_000, ("application/json",))
+                body, _ = self.web_get(webrecipe.search_url(query, source, kind), 2_000_000, ("application/json",))
                 results = webrecipe.search_results(json.loads(body))
         except (ValueError, TypeError) as e:
             raise ValueError(f"Die Suche bei {site} antwortet gerade nicht. Ein Rezept-Link geht weiterhin.") from e
@@ -2161,7 +2163,7 @@ class Tischlein:
             r["uid"] = have.get(webrecipe.normalize_url(r["url"]), "")
         return results
 
-    def _search_cookidoo(self, query: str) -> list[dict]:
+    def _search_cookidoo(self, query: str, kind: str = "gericht") -> list[dict]:
         """Cookidoo's search works in two steps: its search page hands out a key for the index, the
         index answers. The key is kept until shortly before it runs out; if the index refuses it
         earlier, it is fetched once more."""
@@ -2174,7 +2176,9 @@ class Tischlein:
                     raise ValueError("Cookidoo gibt keinen Suchschlüssel mehr heraus.")
                 self._cookidoo_key = key
             try:
-                body, _ = self.web_get(webrecipe.cookidoo_search_url(key, query), 2_000_000, ("application/json",))
+                body, _ = self.web_get(
+                    webrecipe.cookidoo_search_url(key, query, kind), 2_000_000, ("application/json",)
+                )
             except ValueError:
                 self._cookidoo_key = None
                 if attempt == 2:

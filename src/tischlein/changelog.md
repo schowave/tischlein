@@ -5,6 +5,11 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.20.0 · 01.01.2027
+
+## Neu
+- **Kuchen suchen:** Unter „Neues finden“ schaltet ihr zwischen Gerichten und Kuchen um, bei allen vier Quellen. Übernommene Kuchen bekommen in Paprika die Kategorie „Kuchen“ und bleiben aus dem Wochenplan draußen.
+
 # 0.19.0 · 01.01.2027
 
 ## Neu

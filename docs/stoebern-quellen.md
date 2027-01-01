@@ -10,6 +10,18 @@ dazu je nach Quelle `kcal` oder `whole_time`. Ein Treffer öffnet die Vorschau (
 schema.org-Rezept der Seite liest (Food with Love hat keins, siehe dort). Abgerufen wird nur über `Tischlein.web_get` (öffentliche Adressen, 10 s,
 Größengrenze); es schickt als `Accept` die erwarteten Inhaltstypen.
 
+## Kuchen
+
+Der Schalter „Gerichte | Kuchen“ (`webrecipe.KINDS`, `art=` in der Adresse) setzt bei jeder Quelle deren
+eigenen Filter, geprüft 2027-01:
+
+| Quelle | Filter |
+|---|---|
+| Chefkoch | `tags=92` |
+| Eat Smarter | `f[0]=main_category_property:Kuchen` statt Mittagessen |
+| Cookidoo | `facetFilters=["categories.id:VrkNavCategory-RPF-013"]` (süßes Backen) |
+| Food with Love | `categories=44` („Kuchen, Torten & Gebäck“) statt 50 |
+
 ## Chefkoch
 
 - Suche: `GET https://api.chefkoch.de/v2/recipes?query=…&limit=24&minimumRating=4` → JSON, Treffer unter
@@ -41,7 +53,7 @@ Größengrenze); es schickt als `Accept` die erwarteten Inhaltstypen.
   unter `hits[]`: `id` (`r123456`), `title`, `rating`, `numberOfRatings`, `totalTime` (Sekunden), `image`.
 - Bild: Platzhalter `{assethost}` → `assets.tmecosys.com`, `{transformation}` → `t_web276x230`.
 - Der Schlüssel wird im Service behalten (`_cookidoo_key`) und neu geholt, wenn er abläuft oder der Index
-  ihn ablehnt. Auf Hauptgerichte eingrenzen lässt sich die Suche mit diesem Schlüssel nicht.
+  ihn ablehnt. Einen Filter für Hauptgerichte haben wir nicht gefunden; der für süßes Backen steht oben.
 - Rezept: Die Seite `https://cookidoo.de/recipes/recipe/de-DE/<id>` hat ein schema.org-Rezept ohne
   Schritte. Dieselbe Adresse mit `Accept: application/json` liefert das ganze Rezept, ohne Anmeldung:
   Schritte unter `recipeStepGroups[].recipeSteps[].formattedText` (HTML mit `<nobr>`), Tipps unter

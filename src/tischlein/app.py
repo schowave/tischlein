@@ -653,18 +653,18 @@ def create_app(service: Tischlein | None = None, auto_sync: bool | None = None, 
     # Neues finden -------------------------------------------------------------------------
 
     @app.get("/ideen", response_class=HTMLResponse)
-    def ideas_page(request: Request, hinweis: str | None = None, suche: str = "", quelle: str = ""):
+    def ideas_page(request: Request, hinweis: str | None = None, suche: str = "", quelle: str = "", art: str = ""):
         if re.search(r"https?://", suche):  # a link pasted into the search: straight to its preview
             return RedirectResponse(f"/rezept-holen?text={quote(suche.strip())}", status_code=303)
-        v = ideas_view(service, suche, today(), quelle)
+        v = ideas_view(service, suche, today(), quelle, art)
         return render(request, "ideen.html", {"v": v, "nav": "ideen", "hinweis": hinweis})
 
     # Web-Rezepte -------------------------------------------------------------------
 
     @app.get("/rezept-holen", response_class=HTMLResponse)
-    def web_page(request: Request, url: str = "", text: str = ""):
+    def web_page(request: Request, url: str = "", text: str = "", art: str = ""):
         # the iOS share sheet may hand over the shared text instead of the bare link
-        v = web_view(service, url or text)
+        v = web_view(service, url or text, art)
         return render(request, "rezept-holen.html", {"v": v, "nav": "ideen"})
 
     def accepted(uid: str, day: str = "", note: str = "") -> str:

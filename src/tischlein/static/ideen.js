@@ -35,12 +35,12 @@ document.addEventListener("alpine:init", () => {
     },
 
     // the X empties the field and hides the hits without reloading, so the keyboard stays open
-    clear(source) {
+    clear(source, kind) {
       this.typed = "";
       this.cleared = true;
       this.$refs.q.value = "";
       this.$refs.q.focus();
-      history.replaceState(null, "", "/ideen?quelle=" + encodeURIComponent(source));
+      history.replaceState(null, "", "/ideen?quelle=" + encodeURIComponent(source) + "&art=" + encodeURIComponent(kind));
     },
 
     // a hit is fetched from its site before the preview shows

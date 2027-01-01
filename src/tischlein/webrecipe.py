@@ -377,25 +377,31 @@ SOURCES = {
     "cookidoo": "Cookidoo",
     "foodwithlove": "Food with Love",
 }
+# What to look for: dishes for lunch, or cake, which never goes into the week plan
+KINDS = {"gericht": "Gerichte", "kuchen": "Kuchen"}
 SEARCH_URL = "https://api.chefkoch.de/v2/recipes"
 EATSMARTER = "https://eatsmarter.de"
 FOODWITHLOVE = "https://www.foodwithlove.de"
+CHEFKOCH_CAKES = 92  # its tag "Kuchen"
 
 
-def search_url(query: str, source: str = "chefkoch", limit: int = 24) -> str:
+def search_url(query: str, source: str = "chefkoch", kind: str = "gericht", limit: int = 24) -> str:
+    cake = kind == "kuchen"
     if source == "eatsmarter":  # lunch dishes only: the plain search also finds smoothies and bread
-        return EATSMARTER + "/suche/rezepte?" + urlencode({"ft": query, "f[0]": "meals_property:Mittagessen"})
+        only = "main_category_property:Kuchen" if cake else "meals_property:Mittagessen"
+        return EATSMARTER + "/suche/rezepte?" + urlencode({"ft": query, "f[0]": only})
     if source == "foodwithlove":  # many hits with their text: foodwithlove_results picks the ones that fit
         params = {
             "search": query,
             "orderby": "relevance",
-            "categories": FOODWITHLOVE_MAINS,
+            "categories": FOODWITHLOVE_CAKES if cake else FOODWITHLOVE_MAINS,
             "per_page": 100,
             "_fields": "link,title,content,_links,_embedded",
             "_embed": "wp:featuredmedia",
         }
         return FOODWITHLOVE + "/wp-json/wp/v2/posts?" + urlencode(params)
-    return SEARCH_URL + "?" + urlencode({"query": query, "limit": limit, "minimumRating": 4})
+    params = {"query": query, "limit": limit, "minimumRating": 4}
+    return SEARCH_URL + "?" + urlencode(params | ({"tags": CHEFKOCH_CAKES} if cake else {}))
 
 
 def search_results(data) -> list[dict]:
@@ -463,6 +469,7 @@ def eatsmarter_results(page: str, limit: int = 24) -> list[dict]:
 
 COOKIDOO = "https://cookidoo.de"
 COOKIDOO_SEARCH = COOKIDOO + "/search/de-DE"
+COOKIDOO_CAKES = "categories.id:VrkNavCategory-RPF-013"  # "Backen, süß"
 
 
 def cookidoo_key(page: str) -> dict | None:
@@ -483,7 +490,7 @@ def cookidoo_key(page: str) -> dict | None:
     return key if ok else None
 
 
-def cookidoo_search_url(key: dict, query: str, limit: int = 24) -> str:
+def cookidoo_search_url(key: dict, query: str, kind: str = "gericht", limit: int = 24) -> str:
     params = {
         "query": query,
         "hitsPerPage": limit,
@@ -491,6 +498,8 @@ def cookidoo_search_url(key: dict, query: str, limit: int = 24) -> str:
         "x-algolia-application-id": key["app"],
         "x-algolia-api-key": key["key"],
     }
+    if kind == "kuchen":
+        params["facetFilters"] = json.dumps([COOKIDOO_CAKES])
     return f"https://{key['app']}-dsn.algolia.net/1/indexes/{key['index']}?" + urlencode(params)
 
 
@@ -552,6 +561,7 @@ def cookidoo_details(data) -> dict:
 
 # Food with Love: a blog without schema.org data, but its posts keep to the same few phrases.
 FOODWITHLOVE_MAINS = 50  # its category "Hauptgerichte & Beilagen"
+FOODWITHLOVE_CAKES = 44  # "Kuchen, Torten & Gebäck"
 _FWL_INGREDIENTS = re.compile(r"(?i)(?:ihr benötigt|zutaten)\b(?:\s*(?:fü?r\b)?\s*(.{0,70}?))?\s*:?")
 _FWL_STEPS = re.compile(r"(?i)(?:so geht.{0,2}s|zubereitung)\s*:?")
 _FWL_TIP = re.compile(r"(?i)tipps?\s*[!:]\s*(.*)")

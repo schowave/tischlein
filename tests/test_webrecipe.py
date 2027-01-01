@@ -324,3 +324,20 @@ def test_accepting_without_a_day_goes_to_the_recipe(svc):
     c = TestClient(create_app(svc))
     r = c.post("/rezept-holen", data={"url": URL, "kategorien": ["Neu"], "tag": ""}, follow_redirects=False)
     assert r.headers["location"].startswith("/rezepte?rezept=") and svc.store.plan(svc.resolve_week("naechste")) is None
+
+
+def test_a_cake_gets_its_category_and_stays_out_of_lunch(svc):
+    from fastapi.testclient import TestClient
+
+    from tischlein.app import create_app
+    from tischlein.planner import is_lunch
+
+    c = TestClient(create_app(svc))
+    page = c.get("/rezept-holen", params={"url": URL, "art": "kuchen"}).text
+    assert 'value="Kuchen" checked' in page and "Nächste Woche einplanen?" not in page
+    assert 'value="Hauptspeisen"' not in page and 'value="Hülsenfrüchte"' not in page  # either makes it a lunch
+    dish = c.get("/rezept-holen", params={"url": URL}).text
+    assert 'value="Kuchen" >' in dish and 'value="Hauptspeisen" checked' in dish  # a pasted link may be a cake too
+    c.post("/rezept-holen", data={"url": URL, "kategorien": ["Kuchen", "Neu"]})
+    recipe = svc.find_source(URL)
+    assert set(recipe.tags) == {"Kuchen", "Neu"} and not is_lunch(recipe, svc.config)

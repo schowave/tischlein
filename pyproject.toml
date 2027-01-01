@@ -1,6 +1,6 @@
 [project]
 name = "tischlein"
-version = "0.19.0"
+version = "0.20.0"
 description = "Familien-Essensplan: rotiert bewährte Mittagessen aus Paprika, plant Neu-Slots, liefert ICS-Kalender."
 readme = "README.md"
 authors = [

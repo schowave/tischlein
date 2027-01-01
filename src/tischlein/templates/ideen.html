@@ -13,24 +13,29 @@
   {% set site = v.sources[v.source] %}
   <div class="panel-head">
     <h2 id="browse-h">Stöbern</h2>
+    {# switching between dishes and cake repeats the search too #}
+    <nav class="seg" aria-label="Wonach">
+      {% for key, label in v.kinds.items() %}<a href="/ideen?{% if v.query %}suche={{ v.query | urlencode }}&amp;{% endif %}quelle={{ v.source }}&amp;art={{ key }}" {% if key == v.kind %}aria-current="true"{% endif %}{% if v.query and key != v.kind %} @click="search({{ v.query | tojson | forceescape }}, $event)"{% endif %}>{{ label }}</a>{% endfor %}
+    </nav>
     {# switching the source repeats the search there #}
     <nav class="seg end" aria-label="Quelle">
-      {% for key, label in v.sources.items() %}<a href="/ideen?{% if v.query %}suche={{ v.query | urlencode }}&amp;{% endif %}quelle={{ key }}" {% if key == v.source %}aria-current="true"{% endif %}{% if v.query and key != v.source %} @click="search({{ v.query | tojson | forceescape }}, $event, {{ label | tojson | forceescape }})"{% endif %}>{{ label }}</a>{% endfor %}
+      {% for key, label in v.sources.items() %}<a href="/ideen?{% if v.query %}suche={{ v.query | urlencode }}&amp;{% endif %}quelle={{ key }}&amp;art={{ v.kind }}" {% if key == v.source %}aria-current="true"{% endif %}{% if v.query and key != v.source %} @click="search({{ v.query | tojson | forceescape }}, $event, {{ label | tojson | forceescape }})"{% endif %}>{{ label }}</a>{% endfor %}
     </nav>
   </div>
   <form class="choose-free" method="get" action="/ideen" role="search" @submit="search($refs.q.value)">
     <label class="sr-only" for="browse-q">Gericht, Zutat oder Rezept-Link</label>
     <span class="clearable">
-      <input class="field" id="browse-q" x-ref="q" name="suche" type="search" value="{{ v.query }}" placeholder="Gericht, Zutat oder Link" autocomplete="off" enterkeyhint="search" required x-init="typed = $el.value" @input="typed = $el.value">
-      <button type="button" class="search-clear" aria-label="Suche löschen" x-show="typed" x-cloak @click="clear({{ v.source | tojson | forceescape }})"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
+      <input class="field" id="browse-q" x-ref="q" name="suche" type="search" value="{{ v.query }}" placeholder="{{ 'Kuchen' if v.kind == 'kuchen' else 'Gericht' }}, Zutat oder Link" autocomplete="off" enterkeyhint="search" required x-init="typed = $el.value" @input="typed = $el.value">
+      <button type="button" class="search-clear" aria-label="Suche löschen" x-show="typed" x-cloak @click="clear({{ v.source | tojson | forceescape }}, {{ v.kind | tojson | forceescape }})"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
     </span>
     <input type="hidden" name="quelle" value="{{ v.source }}">
+    <input type="hidden" name="art" value="{{ v.kind }}">
     <button class="btn btn-primary" :disabled="!!searching" x-text="searching ? 'Sucht …' : 'Suchen'">Suchen</button>
   </form>
   {% if v.season %}
   <div class="chips scroll season-chips" role="group" aria-label="Jetzt Saison">
     <span class="menu-h">Jetzt Saison</span>
-    {% for s in v.season %}<a class="chip{% if v.query == s %} is-current{% endif %}" href="/ideen?suche={{ s | urlencode }}&amp;quelle={{ v.source }}" data-q="{{ s }}" :class="searching && { 'is-current': searching === $el.dataset.q, 'not-current': searching !== $el.dataset.q }" @click="search($el.dataset.q, $event)">{{ s }}</a>{% endfor %}
+    {% for s in v.season %}<a class="chip{% if v.query == s %} is-current{% endif %}" href="/ideen?suche={{ s | urlencode }}&amp;quelle={{ v.source }}&amp;art={{ v.kind }}" data-q="{{ s }}" :class="searching && { 'is-current': searching === $el.dataset.q, 'not-current': searching !== $el.dataset.q }" @click="search($el.dataset.q, $event)">{{ s }}</a>{% endfor %}
   </div>
   {% endif %}
   {# shown from the click until the site has answered and the page comes back with the hits #}
@@ -42,13 +47,13 @@
   </div>
   <div x-show="!searching && !cleared">
   {% if v.search_error %}<p class="notice" role="alert">{{ v.search_error }}</p>
-  {% elif v.query and not v.results %}<div class="empty-frame">Zu „{{ v.query }}“ gibt es bei {{ site }} {% if v.source == 'eatsmarter' %}kein Mittagsgericht{% elif v.source == 'foodwithlove' %}kein Hauptgericht{% else %}nichts mit mindestens 4 Sternen{% endif %}.</div>
+  {% elif v.query and not v.results %}<div class="empty-frame">Zu „{{ v.query }}“ gibt es bei {{ site }} {% if v.kind == 'kuchen' %}keinen Kuchen{% if v.source in ('chefkoch', 'cookidoo') %} mit mindestens 4 Sternen{% endif %}{% elif v.source == 'eatsmarter' %}kein Mittagsgericht{% elif v.source == 'foodwithlove' %}kein Hauptgericht{% else %}nichts mit mindestens 4 Sternen{% endif %}.</div>
   {% elif v.results %}
-  <p class="panel-note">{{ v.results | length }} {% if v.source == 'eatsmarter' %}Mittagsgerichte zu „{{ v.query }}“ bei {{ site }}, von der Redaktion geprüft{% elif v.source == 'foodwithlove' %}Treffer zu „{{ v.query }}“ bei {{ site }}, nur Hauptgerichte und Beilagen{% else %}Treffer zu „{{ v.query }}“ bei {{ site }}, alle mit mindestens 4 Sternen{% endif %}. Ein Tipp öffnet die Vorschau.</p>
+  <p class="panel-note">{{ v.results | length }} {% if v.kind == 'kuchen' %}Treffer zu „{{ v.query }}“ bei {{ site }}, nur Kuchen und Gebäck{% if v.source in ('chefkoch', 'cookidoo') %} mit mindestens 4 Sternen{% endif %}{% elif v.source == 'eatsmarter' %}Mittagsgerichte zu „{{ v.query }}“ bei {{ site }}, von der Redaktion geprüft{% elif v.source == 'foodwithlove' %}Treffer zu „{{ v.query }}“ bei {{ site }}, nur Hauptgerichte und Beilagen{% else %}Treffer zu „{{ v.query }}“ bei {{ site }}, alle mit mindestens 4 Sternen{% endif %}. Ein Tipp öffnet die Vorschau.</p>
   <ul class="browse-list">
     {% for r in v.results %}
     <li>
-      <a {% if not r.uid %}@click="opening($event)" {% endif %}href="{% if r.uid %}/rezepte?rezept={{ r.uid | urlencode }}{% else %}/rezept-holen?url={{ r.url | urlencode }}{% endif %}">
+      <a {% if not r.uid %}@click="opening($event)" {% endif %}href="{% if r.uid %}/rezepte?rezept={{ r.uid | urlencode }}{% else %}/rezept-holen?url={{ r.url | urlencode }}{% if v.kind == 'kuchen' %}&amp;art=kuchen{% endif %}{% endif %}">
         {% if r.image %}<img src="{{ r.image }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="120" height="80" onerror="this.remove()">{% endif %}
         <span class="browse-text">
           <strong>{{ r.name }}</strong>
