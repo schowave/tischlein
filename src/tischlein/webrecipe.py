@@ -7,7 +7,10 @@ import html as htmllib
 import ipaddress
 import json
 import re
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import unicodedata
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+
+from . import ingredients as ingredient_rules
 
 MAX_TEXT = 12000  # characters of page text for the LLM
 TRACKING = re.compile(r"^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref|ref_src|igshid|si)$", re.I)
@@ -366,15 +369,32 @@ def paprika_recipe(recipe: dict, uid: str, category_uids: list[str], now: str) -
 
 # Stöbern: where the family looks for new dishes. None of the searches is a documented public
 # interface: Chefkoch's is the one its apps use, Eat Smarter's is its search page, Cookidoo's is the
-# index behind its search page. Each may change or go away, so callers cope with an empty answer.
-SOURCES = {"chefkoch": "Chefkoch", "eatsmarter": "Eat Smarter", "cookidoo": "Cookidoo"}
+# index behind its search page, Food with Love's is the standard one of WordPress. Each may change or
+# go away, so callers cope with an empty answer.
+SOURCES = {
+    "chefkoch": "Chefkoch",
+    "eatsmarter": "Eat Smarter",
+    "cookidoo": "Cookidoo",
+    "foodwithlove": "Food with Love",
+}
 SEARCH_URL = "https://api.chefkoch.de/v2/recipes"
 EATSMARTER = "https://eatsmarter.de"
+FOODWITHLOVE = "https://www.foodwithlove.de"
 
 
 def search_url(query: str, source: str = "chefkoch", limit: int = 24) -> str:
     if source == "eatsmarter":  # lunch dishes only: the plain search also finds smoothies and bread
         return EATSMARTER + "/suche/rezepte?" + urlencode({"ft": query, "f[0]": "meals_property:Mittagessen"})
+    if source == "foodwithlove":  # many hits with their text: foodwithlove_results picks the ones that fit
+        params = {
+            "search": query,
+            "orderby": "relevance",
+            "categories": FOODWITHLOVE_MAINS,
+            "per_page": 100,
+            "_fields": "link,title,content,_links,_embedded",
+            "_embed": "wp:featuredmedia",
+        }
+        return FOODWITHLOVE + "/wp-json/wp/v2/posts?" + urlencode(params)
     return SEARCH_URL + "?" + urlencode({"query": query, "limit": limit, "minimumRating": 4})
 
 
@@ -528,3 +548,123 @@ def cookidoo_details(data) -> dict:
     tips = data.get("additionalInformation") or [] if isinstance(data, dict) else []
     notes = [plain(t.get("content")) for t in tips if isinstance(t, dict)]
     return {"steps": steps, "notes": "\n\n".join(n for n in notes if n)}
+
+
+# Food with Love: a blog without schema.org data, but its posts keep to the same few phrases.
+FOODWITHLOVE_MAINS = 50  # its category "Hauptgerichte & Beilagen"
+_FWL_INGREDIENTS = re.compile(r"(?i)(?:ihr benötigt|zutaten)\b(?:\s*(?:fü?r\b)?\s*(.{0,70}?))?\s*:?")
+_FWL_STEPS = re.compile(r"(?i)(?:so geht.{0,2}s|zubereitung)\s*:?")
+_FWL_TIP = re.compile(r"(?i)tipps?\s*[!:]\s*(.*)")
+_FWL_TIME = re.compile(r"(?i)zubereitungs?zeit\D*(\d+)\s*min")
+# the authors' sign-off or the note on affiliate links; some posts repeat the recipe after it
+_FWL_END = re.compile(r"(?i)alles liebe\b|xoxo|x\W{1,4}x|(?:\W*)manu (?:und|&) joëll?e|die mit \*")
+
+# what a page shows below the post: the print button, then the readers' comments
+_FWL_AFTER = re.compile(
+    r'<\w+[^>]*(?:class="(?:printfriendly|comments-area|comment-list)|itemprop="commentCount"|id="respond")'
+)
+
+
+def is_foodwithlove(url: str) -> bool:
+    return (urlsplit(url).hostname or "").removeprefix("www.") == "foodwithlove.de"
+
+
+def foodwithlove_recipe(html: str, url: str, name: str = "") -> dict | None:
+    """A recipe from a Food with Love page or the text of a post: ingredients follow "Ihr benötigt für
+    4 Portionen:", steps "So geht´s:", then "Tipp!" and the sign-off. None when one of the first two is
+    missing, as in the blog's articles."""
+    html = re.sub(r"(?is)<(script|style)\b.*?</\1>|<!--.*?-->", "", html)
+    heading = re.search(r"(?is)<h1\b[^>]*>(.*?)</h1>", html)
+    name = name or (_text(heading.group(1)) if heading else _title(html))
+    html = html[heading.end() :] if heading else html
+    html = _FWL_AFTER.split(html, maxsplit=1)[0]
+    text = re.sub(r"(?i)<br\s*/?>|</(?:p|li|h\d|div|ul|ol)>", "\n", html.replace("\n", " "))
+    lines = [" ".join(htmllib.unescape(re.sub(r"<[^>]+>", "", line)).split()) for line in text.split("\n")]
+
+    parts: dict[str, list[str]] = {"ingredients": [], "steps": [], "notes": []}
+    part, servings, minutes = "", "", 0
+    for line in lines:
+        line = re.sub(r",?\s*hier erhältlich", "", re.sub(r"\*(?=\w)", "", line)) if part == "ingredients" else line
+        if not line:
+            continue
+        if m := _FWL_TIME.match(line):
+            minutes = minutes or int(m.group(1))
+        elif part in ("steps", "notes") and _FWL_END.match(unicodedata.normalize("NFKC", line)):
+            break
+        elif part in ("", "ingredients") and (m := _FWL_INGREDIENTS.fullmatch(line)):
+            if part:  # a second list, for a sauce or a spice mix
+                parts[part].append(line.rstrip(": ") + ":")
+            else:
+                part, servings = "ingredients", m.group(1) or ""
+        elif part == "ingredients" and _FWL_STEPS.fullmatch(line):
+            part = "steps"
+        elif part in ("steps", "notes") and (m := _FWL_TIP.fullmatch(line)):
+            part = "notes"
+            if m.group(1):
+                parts[part].append(m.group(1))
+        elif part:
+            parts[part].append(line)
+    if not name or not parts["ingredients"] or not parts["steps"]:
+        return None
+    image = _first(r'<img[^>]+src="(https://www\.foodwithlove\.de/wp-content/uploads/[^"]+\.(?:jpe?g|png|webp))"', html)
+    return {
+        "name": name,
+        "description": "",
+        "ingredients": parts["ingredients"],
+        "steps": parts["steps"],
+        "notes": "\n\n".join(dict.fromkeys(parts["notes"])),
+        "servings": servings,
+        "prep_time": duration(f"PT{minutes}M") if minutes else "",
+        "cook_time": "",
+        "total_time": "",
+        "image": quote(image, safe="/:%"),  # file names there have umlauts
+        "keywords": [],
+        "source": SOURCES["foodwithlove"],
+        "source_url": clean_url(url),
+        "via": "seite",
+        "minutes": minutes or None,
+    }
+
+
+def foodwithlove_results(data, query: str, limit: int = 24) -> list[dict]:
+    """Hits of the Food with Love search as the same cards as `search_results`, without stars (the blog
+    has none). WordPress finds "Lauch" in every "Knoblauch" and in the small talk, so only recipes that
+    have the words in their name or ingredients stay, those with them in the name first."""
+    named, other = [], []
+    for post in data if isinstance(data, list) else []:
+        if not isinstance(post, dict):
+            continue
+        url = str(post.get("link") or "")
+        title, content = (
+            str(f.get("rendered") or "") if isinstance(f, dict) else ""
+            for f in (post.get("title"), post.get("content"))
+        )
+        recipe = foodwithlove_recipe(content, url, _text(title)) if url.startswith(FOODWITHLOVE + "/") else None
+        if recipe is None:
+            continue
+        name = recipe["name"]
+        in_name = ingredient_rules.mentions(query, name)
+        if not in_name and not ingredient_rules.mentions(query, "\n".join([name, *recipe["ingredients"]])):
+            continue
+        card = {
+            "name": name,
+            "subtitle": "",
+            "url": url,
+            "image": _wordpress_image(post) or recipe["image"],
+            "stars": 0.0,
+            "votes": 0,
+            "minutes": recipe["minutes"],
+        }
+        (named if in_name else other).append(card)
+    return (named + other)[:limit]
+
+
+def _wordpress_image(post: dict) -> str:
+    """The post's picture, 300 pixels wide where there is such a size."""
+    try:
+        media = post["_embedded"]["wp:featuredmedia"][0]
+        sizes = media.get("media_details", {}).get("sizes", {})
+        image = str(sizes.get("medium", media)["source_url"])
+    except AttributeError, IndexError, KeyError, TypeError:  # no picture, or one that was deleted
+        return ""
+    return image if image.startswith(FOODWITHLOVE + "/") else ""

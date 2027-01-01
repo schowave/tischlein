@@ -533,6 +533,47 @@ def test_browsing_cookidoo_fetches_the_search_key_once_and_again_when_it_is_refu
         svc.search_web("lauch", "cookidoo")
 
 
+def _post(name: str, ingredients: str, slug: str = "x", steps: str = "<p>So geht´s:</p><p>Kochen.</p>") -> dict:
+    return {
+        "link": f"https://www.foodwithlove.de/{slug}.html",
+        "title": {"rendered": name},
+        "content": {"rendered": f"<p>Hallo, heute mit Lauch!</p><p>Ihr benötigt:</p><p>{ingredients}</p>{steps}"},
+    }
+
+
+def test_browsing_food_with_love_keeps_dishes_that_really_have_the_ingredient(svc):
+    photo = "https://www.foodwithlove.de/wp-content/uploads/a"
+    sizes = {"medium": {"source_url": f"{photo}-300x200.jpg"}}
+    media = {"source_url": f"{photo}.jpg", "media_details": {"sizes": sizes}}
+    posts = [
+        _post("Nudeln mit Knoblauchbrösel", "2 Knoblauchzehen", "nudeln"),
+        _post("Möhrensuppe", "1 Stange Lauch<br />\n500 g Möhren", "suppe"),
+        _post("Käse-Lauch-Suppe &#038; Brot", "500 g Hackfleisch", "lauch")
+        | {"_embedded": {"wp:featuredmedia": [media]}},
+        _post("Lauch im September", "1 Lauch", "artikel", steps=""),  # an article, no recipe
+        _post("Lauch von woanders", "1 Lauch") | {"link": "https://example.org/x"},
+        {"link": None, "title": None},
+    ]
+    asked = []
+
+    def web(url, size, types=()):
+        asked.append((url, types))
+        return json.dumps(posts).encode(), "application/json"
+
+    svc.web_get = web
+    hits = svc.search_web("lauch", "foodwithlove")
+    assert asked[0][0].startswith("https://www.foodwithlove.de/wp-json/wp/v2/posts?search=lauch&")
+    assert "categories=50" in asked[0][0] and asked[0][1] == ("application/json",)
+    assert [h["name"] for h in hits] == ["Käse-Lauch-Suppe & Brot", "Möhrensuppe"]  # in the name first
+    assert hits[0]["image"].endswith("a-300x200.jpg") and hits[1]["image"] == ""
+    assert [h["name"] for h in svc.search_web("Knoblauch", "foodwithlove")] == ["Nudeln mit Knoblauchbrösel"]
+
+    client = TestClient(create_app(svc, auto_sync=False))
+    page = client.get("/ideen?suche=lauch&quelle=foodwithlove").text
+    assert "nur Hauptgerichte" in page and "Sterne" not in page.split('class="browse-list">')[1].split("</ul>")[0]
+    assert "kein Hauptgericht" in client.get("/ideen?suche=quitte&quelle=foodwithlove").text
+
+
 def test_browsing_an_unknown_source_falls_back_to_chefkoch(svc):
     asked = []
     svc.web_get = lambda url, size, types=(): (asked.append(url), (json.dumps(HITS).encode(), "application/json"))[1]

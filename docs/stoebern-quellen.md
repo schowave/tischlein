@@ -1,13 +1,13 @@
 # Stöber-Quellen
 
-Keine der drei Quellen hat eine dokumentierte öffentliche Schnittstelle. Alles hier ist gegen die echten
+Keine der vier Quellen hat eine dokumentierte öffentliche Schnittstelle. Alles hier ist gegen die echten
 Seiten geprüft (Stand 2026-11). Ob es noch stimmt, sagt `mise run quellen:check`; derselbe Check läuft
 wöchentlich als Workflow „Quellen“, dort ohne Chefkoch: Chefkoch sperrt die Server von GitHub mit 403. Ob
 Chefkoch noch stimmt, zeigt nur der lokale Lauf.
 
 Jede Quelle liefert dieselbe Trefferkarte: `name`, `subtitle`, `url`, `image`, `stars`, `votes`, `minutes`,
 dazu je nach Quelle `kcal` oder `whole_time`. Ein Treffer öffnet die Vorschau (`web_recipe`), die das
-schema.org-Rezept der Seite liest. Abgerufen wird nur über `Tischlein.web_get` (öffentliche Adressen, 10 s,
+schema.org-Rezept der Seite liest (Food with Love hat keins, siehe dort). Abgerufen wird nur über `Tischlein.web_get` (öffentliche Adressen, 10 s,
 Größengrenze); es schickt als `Accept` die erwarteten Inhaltstypen.
 
 ## Chefkoch
@@ -51,6 +51,25 @@ Größengrenze); es schickt als `Accept` die erwarteten Inhaltstypen.
   `cookidoo-api` (github.com/miaucl/cookidoo-api). Sie ist hier nicht eingebaut und nicht geprüft.
 - Code: `webrecipe.cookidoo_key`, `cookidoo_search_url`, `cookidoo_results`, `is_cookidoo_recipe`,
   `cookidoo_details`; `Tischlein._search_cookidoo`.
+
+## Food with Love
+
+- Blog auf WordPress, geprüft 2027-01. Suche über dessen offene Standard-Schnittstelle:
+  `GET https://www.foodwithlove.de/wp-json/wp/v2/posts?search=…&orderby=relevance&categories=50&per_page=100`
+  mit `_fields=link,title,content,_links,_embedded` und `_embed=wp:featuredmedia`. Kategorie 50 ist
+  „Hauptgerichte & Beilagen“ (rund 620 Beiträge). Die Antwort hat bis etwa 1,5 MB.
+- WordPress sucht Wortteile im ganzen Text: „Lauch“ findet jedes Rezept mit Knoblauch. Darum kommen 100
+  Beiträge mit Text, und Tischlein behält die, bei denen das Gesuchte im Namen oder in den Zutaten steht
+  (`ingredients.mentions`); Treffer im Namen zuerst.
+- Keine Sterne und Stimmen. Eine Zeit („Zubereitungszeit ca. 25 Minuten“) nennen nur wenige Beiträge.
+- Bild: `_embedded["wp:featuredmedia"][0].media_details.sizes.medium` (300 breit), sonst das Original.
+- Rezept: Die Seite hat weder schema.org-Daten noch `og:image`. Der Text folgt aber festen Wendungen:
+  „Ihr benötigt für 4 Portionen:“ oder „Zutaten für …“, dann „So geht´s:“, „Tipp!“ (wird zur Notiz) und
+  die Grußformel. Von 300 Hauptgerichten lassen sich so 293 lesen. Der Rest und die Magazinbeiträge
+  fehlen in der Suche; über den Link liest sie das LLM, falls eingerichtet.
+- Dateinamen der Fotos enthalten Umlaute und werden vor dem Abruf kodiert.
+- Code: `webrecipe.search_url(query, "foodwithlove")`, `foodwithlove_results`, `foodwithlove_recipe`,
+  `is_foodwithlove`.
 
 ## Eine Quelle ergänzen
 

@@ -2,9 +2,10 @@
 
     mise run quellen:check
 
-Chefkoch, Eat Smarter and Cookidoo are read through undocumented interfaces (docs/stoebern-quellen.md).
+Chefkoch, Eat Smarter, Cookidoo and Food with Love are read through undocumented interfaces (docs/stoebern-quellen.md).
 The tests only know hand-made answers, so a site that changes goes unnoticed there. This asks each
-source once for a common word and reads one Cookidoo recipe with its steps. Not part of
+source once for a common word and reads one recipe with its steps from Cookidoo and Food with Love,
+which both need more than the page's schema.org data. Not part of
 `mise run check`: it needs the network and fails when a site is down.
 
 QUELLEN_OHNE=chefkoch leaves sources out (comma separated). The weekly workflow needs that: Chefkoch
@@ -24,7 +25,10 @@ from tischlein.service import Tischlein
 from tischlein.store import Store
 
 QUERY = "Lauch"
-COOKIDOO_RECIPE = "https://cookidoo.de/recipes/recipe/de-DE/r285039"
+RECIPES = {
+    "Cookidoo": "https://cookidoo.de/recipes/recipe/de-DE/r285039",
+    "Food with Love": "https://www.foodwithlove.de/linsenbolognese.html",
+}
 
 
 def main() -> int:
@@ -44,13 +48,14 @@ def main() -> int:
                 problem = str(e.__cause__ or e)
             failed |= bool(problem)
             print(f"{'FEHLER' if problem else 'ok':6} Suche {site}: {problem or f'{len(hits)} Treffer'}")
-        try:
-            recipe = svc.web_recipe(COOKIDOO_RECIPE)
-            problem = "" if recipe["steps"] and recipe["ingredients"] else "Rezept ohne Schritte oder Zutaten"
-        except ValueError as e:
-            problem = str(e)
-        failed |= bool(problem)
-        print(f"{'FEHLER' if problem else 'ok':6} Cookidoo-Rezept mit Schritten: {problem or len(recipe['steps'])}")
+        for site, url in RECIPES.items():
+            try:
+                recipe = svc.web_recipe(url)
+                problem = "" if recipe["steps"] and recipe["ingredients"] else "Rezept ohne Schritte oder Zutaten"
+            except ValueError as e:
+                problem = str(e)
+            failed |= bool(problem)
+            print(f"{'FEHLER' if problem else 'ok':6} {site}-Rezept mit Schritten: {problem or len(recipe['steps'])}")
     return 1 if failed else 0
 
 

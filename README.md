@@ -87,10 +87,11 @@ Das Prinzip ist „Sous-Chef“: Tischlein schlägt vor, die Familie gibt frei.
   einen passenden Tag.
 
 **Entdecken und zurückblicken**
-- **Stöbern bei Chefkoch, Eat Smarter und Cookidoo:** Gericht oder Zutat suchen, Treffer mit Foto,
+- **Stöbern bei Chefkoch, Eat Smarter, Cookidoo und Food with Love:** Gericht oder Zutat suchen, Treffer mit Foto,
   Sternen und Zeit sehen. Chefkoch ab 4 Sternen und ohne Plus-Rezepte, Eat Smarter nur
-  Mittagsgerichte, mit Kalorien, Cookidoo ab 4 Sternen. Ein Tipp öffnet die Vorschau, von dort geht
-  es nach Paprika. Cookidoo-Rezepte bringen ihre Thermomix-Schritte und Tipps mit.
+  Mittagsgerichte, mit Kalorien, Cookidoo ab 4 Sternen, Food with Love
+  nur Hauptgerichte und Beilagen (ohne Sterne). Ein Tipp öffnet die Vorschau, von dort geht
+  es nach Paprika. Rezepte von Cookidoo und Food with Love bringen ihre Thermomix-Schritte und Tipps mit.
 - **Vorschläge prüfen:** Das LLM schlägt für Rezepte ohne Thema ein Thema und ohne Kochzeit eine
   Zeit vor; ihr bestätigt pro Zeile oder alles auf einmal. Neue Rezepte fragt Tischlein nach dem
   Paprika-Abgleich von selbst; die Zahl der offenen Vorschläge steht an „Rezepte“ in der Leiste.
@@ -368,7 +369,8 @@ Neue Planungsregeln kommen immer zuerst als Test in `tests/test_planner.py`.
   Rezepte und macht Pausen zwischen den Abrufen.
 - Das Stöbern nutzt die **inoffizielle Suche der Chefkoch-Apps**, liest die **Suchseite von
   Eat Smarter** und fragt den **Suchindex hinter der Cookidoo-Suche** (mit dem Schlüssel, den deren
-  Suchseite jedem Besucher mitgibt). Alles davon kann sich ändern oder wegfallen; der Weg über den Rezept-Link bleibt davon unberührt. Tischlein speichert keine Treffer.
+  Suchseite jedem Besucher mitgibt). **Food with Love** ist ein Blog ohne Rezeptformat; Tischlein fragt
+  dessen WordPress-Schnittstelle und liest die Rezepte aus dem Text. Alles davon kann sich ändern oder wegfallen; der Weg über den Rezept-Link bleibt davon unberührt. Tischlein speichert keine Treffer.
 - Freigegebene Pläne werden noch nicht in den Meal Planner von Paprika geschrieben.
 - Web-Rezepte bringen ihr Foto nach Paprika mit, wenn es ein JPEG ist; andere Formate behält
   Tischlein lokal und zeigt sie nur in seiner Oberfläche.

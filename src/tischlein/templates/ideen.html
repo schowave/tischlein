@@ -5,7 +5,7 @@
 <section class="title">
   <div>
     <h1>Neues finden</h1>
-    <p>Bei Chefkoch, Eat Smarter und Cookidoo stöbern oder einen Rezept-Link von einer anderen Seite einfügen.</p>
+    <p>Bei Chefkoch, Eat Smarter, Cookidoo und Food with Love stöbern oder einen Rezept-Link von einer anderen Seite einfügen.</p>
   </div>
 </section>
 
@@ -42,9 +42,9 @@
   </div>
   <div x-show="!searching && !cleared">
   {% if v.search_error %}<p class="notice" role="alert">{{ v.search_error }}</p>
-  {% elif v.query and not v.results %}<div class="empty-frame">Zu „{{ v.query }}“ gibt es bei {{ site }} {% if v.source == 'eatsmarter' %}kein Mittagsgericht{% else %}nichts mit mindestens 4 Sternen{% endif %}.</div>
+  {% elif v.query and not v.results %}<div class="empty-frame">Zu „{{ v.query }}“ gibt es bei {{ site }} {% if v.source == 'eatsmarter' %}kein Mittagsgericht{% elif v.source == 'foodwithlove' %}kein Hauptgericht{% else %}nichts mit mindestens 4 Sternen{% endif %}.</div>
   {% elif v.results %}
-  <p class="panel-note">{{ v.results | length }} {% if v.source == 'eatsmarter' %}Mittagsgerichte zu „{{ v.query }}“ bei {{ site }}, von der Redaktion geprüft{% else %}Treffer zu „{{ v.query }}“ bei {{ site }}, alle mit mindestens 4 Sternen{% endif %}. Ein Tipp öffnet die Vorschau.</p>
+  <p class="panel-note">{{ v.results | length }} {% if v.source == 'eatsmarter' %}Mittagsgerichte zu „{{ v.query }}“ bei {{ site }}, von der Redaktion geprüft{% elif v.source == 'foodwithlove' %}Treffer zu „{{ v.query }}“ bei {{ site }}, nur Hauptgerichte und Beilagen{% else %}Treffer zu „{{ v.query }}“ bei {{ site }}, alle mit mindestens 4 Sternen{% endif %}. Ein Tipp öffnet die Vorschau.</p>
   <ul class="browse-list">
     {% for r in v.results %}
     <li>

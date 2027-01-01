@@ -210,6 +210,52 @@ def test_cookidoo_steps_come_from_the_same_address_asked_for_json(svc):
     assert not webrecipe.is_cookidoo_recipe("https://cookidoo.de/search/de-DE")
 
 
+FOODWITHLOVE_PAGE = """<html><head><title>Linsensuppe - foodwithlove</title></head><body>
+<h1 class="t">Linsensuppe &amp; Brot</h1><p>NEUIGKEIT: unsere App!</p>
+<p>Hallo ihr Lieben,</p><p>für dieses Rezept benötigt ihr wenige Zutaten.</p>
+<p><img class="x" src="https://www.foodwithlove.de/wp-content/uploads/2021/10/Hähnchen-1.jpg" /></p>
+<p>Zubereitungszeit ca. 75 Minuten<br />
+Zutaten für 4 Portionen:</p>
+<p><span>200 g rote Linsen</span><br />
+1 EL <a href="https://shop.example">*Brühpulver</a>, hier erhältlich</p>
+<p>Außerdem:<br />Brot</p>
+<p>Zutaten für 1 kleines Glas</p><p>1 TL Kümmel</p>
+<p>So geht´s:</p>
+<p>Linsen in den Mixtopf geben, 5 Minuten | 100°C | Stufe 1 kochen.</p><script>var x = "<p>Werbung</p>";</script>
+<p>Servieren.</p>
+<p>Tipp!<br />Dazu passt Reis.</p>
+%s<div class="printfriendly pf-button"><a href="#">Drucken</a></div>
+<ol class="comment-list"><li><p>Sehr lecker, danke!</p></li></ol></body></html>"""
+
+
+@pytest.mark.parametrize(
+    "end", ["<p>X❤️XO, Ｍａｎｕ ＆ Ｊｏëｌｌｅ</p><p>Servieren.</p>", "<p>☆ Manu &amp; Joëlle</p>", ""]
+)
+def test_food_with_love_is_read_from_its_usual_phrases(svc, end):
+    svc.web_get = lambda url, size, types=(): ((FOODWITHLOVE_PAGE % end).encode(), "text/html")
+    r = svc.web_recipe("https://www.foodwithlove.de/linsensuppe.html?utm_source=x")
+    assert (r["name"], r["servings"], r["prep_time"]) == ("Linsensuppe & Brot", "4 Portionen", "1 Std. 15 Min.")
+    assert r["ingredients"] == [
+        "200 g rote Linsen",
+        "1 EL Brühpulver",
+        "Außerdem:",
+        "Brot",
+        "Zutaten für 1 kleines Glas:",
+        "1 TL Kümmel",
+    ]
+    assert r["steps"] == ["Linsen in den Mixtopf geben, 5 Minuten | 100°C | Stufe 1 kochen.", "Servieren."]
+    assert r["notes"] == "Dazu passt Reis."  # neither the sign-off nor a reader's comment
+    assert r["image"] == "https://www.foodwithlove.de/wp-content/uploads/2021/10/H%C3%A4hnchen-1.jpg"
+    assert (r["source"], r["source_url"]) == ("Food with Love", "https://www.foodwithlove.de/linsensuppe.html")
+
+
+def test_a_food_with_love_article_is_no_recipe(svc):
+    svc.web_get = lambda url, size, types=(): (b"<h1>Pilzliebe</h1><p>Im Wald.</p>", "text/html")
+    with pytest.raises(ValueError, match="kein Rezept"):
+        svc.web_recipe("https://www.foodwithlove.de/pilzliebe.html")
+    assert not webrecipe.is_foodwithlove("https://foodwithlove.de.example.org/x.html")
+
+
 def test_instructions_as_one_text_become_steps():
     assert webrecipe._steps("Zwiebeln schneiden.\n\nAnbraten.\n\nServieren.") == [
         "Zwiebeln schneiden.",

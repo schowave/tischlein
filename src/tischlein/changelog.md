@@ -5,6 +5,11 @@ Je Version „# X.Y.Z · TT.MM.JJJJ“, darunter „## Neu“ und „## Geänder
 Stichwort und ein Satz für die Familie.
 -->
 
+# 0.19.0 · 01.01.2027
+
+## Neu
+- **Stöbern bei Food with Love:** vierte Quelle, nur Hauptgerichte und Beilagen. Übernommene Rezepte bringen Zutaten, Thermomix-Schritte und Foto mit, die Tipps landen als Notiz in Paprika. Sterne gibt es dort nicht.
+
 # 0.18.1 · 30.12.2026
 
 ## Geändert

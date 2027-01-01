@@ -13,8 +13,10 @@
 - Die Tabelle `ideas` ist seit dem Ende der LLM-Ideen ungenutzt; eine spätere Migration kann sie löschen.
 - Fotos von Web-Rezepten in PNG/WebP nach Paprika (heute nur JPEG; bräuchte eine Umwandlung).
 - Wer in der Mitteilung „Wie war's?“ antwortet, ist Tischlein nicht bekannt (Home Assistant meldet nur die Antwort).
-- Stöbern nutzt Chefkochs inoffizielle App-Schnittstelle, die Suchseite von Eat Smarter und den
-  Suchindex hinter der Cookidoo-Suche; fällt eine weg, bleibt der Weg über den Rezept-Link.
+- Stöbern nutzt Chefkochs inoffizielle App-Schnittstelle, die Suchseite von Eat Smarter, den
+  Suchindex hinter der Cookidoo-Suche und die WordPress-Schnittstelle von Food with Love; fällt eine weg, bleibt der Weg über den Rezept-Link.
 - Cookidoo: Die Rezeptseite zeigt keine Schritte; Tischlein fragt dieselbe Adresse als JSON und bekommt
   sie ohne Anmeldung. Verlangt Cookidoo dafür einmal einen Login, bleiben Zutaten, Zeiten und Foto.
 - Die Cookidoo-Suche lässt sich nicht auf Hauptgerichte eingrenzen; zu „Lauch“ kommen auch Kuchen und Aufstriche.
+- Food with Love: Einzelne Beiträge (etwa 2 %) haben keine Überschrift „Ihr benötigt“ oder „So geht´s“. Sie fehlen in der
+  Suche; über den Link liest sie nur das LLM.

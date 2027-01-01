@@ -69,7 +69,7 @@ description = "Den mit app:start gestarteten Server beenden"
 run = "./scripts/dev-server.sh stop"
 
 [tasks."quellen:check"]
-description = "Stöber-Quellen live prüfen (Chefkoch, Eat Smarter, Cookidoo); braucht Netz, läuft wöchentlich im CI"
+description = "Stöber-Quellen live prüfen (Chefkoch, Eat Smarter, Cookidoo, Food with Love); braucht Netz, läuft wöchentlich im CI"
 run = "uv run --frozen python scripts/quellen_check.py"
 
 [tasks."docker:build"]

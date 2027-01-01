@@ -24,10 +24,11 @@ def _forms(word: str) -> tuple[set[str], bool]:
 
 # Foods of their own that end like another one: "Lauch" is not "Knoblauch". They match only as themselves.
 # ("Knoblauchbutter" is butter all the same: only the food itself is meant, in the singular or plural.)
-_OWN = re.compile(
-    r"^(?:knoblauch|schnittlauch|bärlauch|kichererbse|süsskartoffel|kokosmilch|mandelmilch|hafermilch|sojamilch|"
-    r"erdnussbutter|kakaobutter|muskatnuss|kokosnuss)(?:n|en|e|s)?$"
+_OWN_FOODS = (
+    r"(?:knoblauch|schnittlauch|bärlauch|kichererbse|süsskartoffel|kokosmilch|mandelmilch|hafermilch|sojamilch|"
+    r"erdnussbutter|kakaobutter|muskatnuss|kokosnuss)"
 )
+_OWN = re.compile(rf"^{_OWN_FOODS}(?:n|en|e|s)?$")
 
 
 def naming(words: Iterable[str], index: Mapping[str, list[str]]) -> dict[str, frozenset[str]]:
@@ -50,6 +51,15 @@ def naming(words: Iterable[str], index: Mapping[str, list[str]]) -> dict[str, fr
         if found:
             out[uid] = frozenset(found)
     return out
+
+
+def mentions(query: str, text: str) -> bool:
+    """Does the text contain every word of a search, also as part of a longer one ("Kürbis" in
+    "Kürbiscurry")? A food of its own does not count: "Lauch" is not in "Knoblauchbrösel"."""
+    text = text.casefold()
+    plain = re.sub(_OWN_FOODS, " ", text)
+    words = re.findall(r"\w+", query.casefold())
+    return bool(words) and all(w in (text if re.search(_OWN_FOODS, w) else plain) for w in words)
 
 
 # What is sold in a pack larger than a dish often needs and does not keep once opened:

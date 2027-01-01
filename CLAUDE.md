@@ -14,7 +14,7 @@ landen im Kalender.
 - Begriffe (Plan, Mahlzeit, Neu-Slot, Reste-Tag, Nachtrag …) und die Planungsregeln, bevor du Planer, Plan,
   Einkaufsliste oder Texte der Oberfläche änderst: `docs/domaene.md`. Neue Begriffe und Regeln dort eintragen.
 - Bevor du Paprika-Aufrufe änderst oder neue brauchst: `docs/paprika-api.md`.
-- Bevor du eine Stöber-Quelle (Chefkoch, Eat Smarter, Cookidoo) änderst oder eine ergänzt: `docs/stoebern-quellen.md`.
+- Bevor du eine Stöber-Quelle (Chefkoch, Eat Smarter, Cookidoo, Food with Love) änderst oder eine ergänzt: `docs/stoebern-quellen.md`.
 - Die App im Browser ansehen: `mise run app:start`, danach `mise run app:stop`.
 - Bei Release, LXC, Cloudflare, Kalender, Home Assistant oder LLM-Anbindung: `docs/betrieb.md`.
 - Bevor du ein neues Feature planst: `docs/offen.md`.
@@ -57,7 +57,7 @@ src/tischlein/
   season.py    Saisonkalender für Deutschland, Saisonzutaten eines Rezepts, Gewichtungsfaktor
   changelog.py changelog.md (Release-Notizen, Quelle für /neu und `tischlein notizen`) lesen
   proposals.py Vorschläge für Thema und Kochzeit: LLM-Prompt und -Antwort
-  webrecipe.py Web-Rezepte: schema.org-Rezept oder LLM-Antwort lesen, Thema vorschlagen, Paprika-Rezept
+  webrecipe.py Web-Rezepte: schema.org-Rezept, Food-with-Love-Beitrag oder LLM-Antwort lesen, Thema vorschlagen, Paprika-Rezept
                bauen; das Abrufen (nur öffentliche Adressen, 3 MB, 10 s) macht service.py
   llm.py       Client für OpenAI-kompatible Chat-API (z. B. LiteLLM), Transport injizierbar
   migrations/  Alembic-Revisionen; Store._migrate hebt die DB beim Start auf head

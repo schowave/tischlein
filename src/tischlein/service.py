@@ -750,6 +750,8 @@ class Tischlein:
         body, kind = self.web_get(url, 3_000_000, ("text/html", "application/xhtml+xml"))
         html = body.decode("utf-8", errors="replace")
         recipe = webrecipe.from_schema(html, url)
+        if recipe is None and webrecipe.is_foodwithlove(url):
+            recipe = webrecipe.foodwithlove_recipe(html, url)
         if recipe is None:
             client = self.llm()
             if client is None:
@@ -2131,10 +2133,9 @@ class Tischlein:
     # Stöbern -----------------------------------------------------------------------
 
     def search_web(self, query: str, source: str = "chefkoch") -> list[dict]:
-        """Browse Chefkoch (at least 4 stars, no paid recipes), Eat Smarter (lunch dishes) or Cookidoo
-        (at least 4 stars). Results
-        are not kept; what the family takes goes the way of every Web-Rezept. Raises ValueError when
-        the search does not answer."""
+        """Browse Chefkoch (at least 4 stars, no paid recipes), Eat Smarter (lunch dishes), Cookidoo
+        (at least 4 stars) or Food with Love (main dishes). Results are not kept; what the family
+        takes goes the way of every Web-Rezept. Raises ValueError when the search does not answer."""
         query = " ".join(query.split())[:80]
         if not query:
             return []
@@ -2147,6 +2148,9 @@ class Tischlein:
             elif source == "eatsmarter":
                 body, _ = self.web_get(webrecipe.search_url(query, source), 2_000_000, ("text/html",))
                 results = webrecipe.eatsmarter_results(body.decode("utf-8", "replace"))
+            elif source == "foodwithlove":
+                body, _ = self.web_get(webrecipe.search_url(query, source), 5_000_000, ("application/json",))
+                results = webrecipe.foodwithlove_results(json.loads(body), query)
             else:
                 body, _ = self.web_get(webrecipe.search_url(query), 2_000_000, ("application/json",))
                 results = webrecipe.search_results(json.loads(body))

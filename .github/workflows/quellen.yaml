@@ -1,6 +1,6 @@
 name: Quellen
 
-# Die Stöber-Quellen (Chefkoch, Eat Smarter, Cookidoo) sind inoffiziell und können sich ändern.
+# Die Stöber-Quellen (Chefkoch, Eat Smarter, Cookidoo, Food with Love) sind inoffiziell und können sich ändern.
 # Einmal pro Woche fragt dieser Lauf jede echt; schlägt er fehl: docs/stoebern-quellen.md.
 on:
   schedule:
